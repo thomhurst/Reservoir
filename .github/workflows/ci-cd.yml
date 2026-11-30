@@ -13,6 +13,14 @@ on:
         type: boolean
         required: true
         default: false
+      pwsh-limit:
+        description: Diagnostic start limit for BenchmarkDocsTests
+        type: string
+        default: "2"
+      pwsh-max:
+        description: Diagnostic maximum limit for BenchmarkDocsTests
+        type: string
+        default: "4"
 
 # A newer event on the same PR, including `converted_to_draft`, cancels the PR's in-progress
 # run. Push and dispatch runs get unique groups, so they never cancel each other.
@@ -29,6 +37,9 @@ env:
   # limit. If a test fails only with this option, rerun it with `--maximum-parallel-tests` set
   # to the highest limit TUnit reports. https://tunit.dev/docs/execution/parallelism#adaptive-parallelism
   TUNIT_ADAPTIVE_PARALLELISM: 1
+  TUNIT_LOG_LEVEL: Debug
+  RESERVOIR_PWSH_LIMIT: ${{ inputs.pwsh-limit }}
+  RESERVOIR_PWSH_MAX: ${{ inputs.pwsh-max }}
 
 jobs:
   test:
@@ -65,10 +76,19 @@ jobs:
         run: dotnet build Reservoir.slnx --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test tests/Reservoir.Tests/Reservoir.Tests.csproj --configuration Release --no-build
+        run: dotnet test tests/Reservoir.Tests/Reservoir.Tests.csproj --configuration Release --no-build --diagnostic --diagnostic-verbosity Debug --diagnostic-output-directory ${{ github.workspace }}/diag
 
       - name: Test netstandard2.0 build
-        run: dotnet test tests/Reservoir.NetStandard.Tests/Reservoir.NetStandard.Tests.csproj --configuration Release --no-build
+        run: dotnet test tests/Reservoir.NetStandard.Tests/Reservoir.NetStandard.Tests.csproj --configuration Release --no-build --diagnostic --diagnostic-verbosity Debug --diagnostic-output-directory ${{ github.workspace }}/diag
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: diag-${{ matrix.os }}
+          path: |
+            diag/**
+            **/TestResults/**
 
       - name: Test actual .NET Framework runtime
         if: runner.os == 'Windows'

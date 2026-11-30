@@ -3,9 +3,20 @@ using System.Diagnostics;
 namespace Reservoir.Tests;
 
 // Each case starts PowerShell; simultaneous cold starts can exhaust hosted runners.
-[NotInParallel(nameof(BenchmarkDocsTests))]
+[ParallelLimiter<BenchmarkDocsTests.PowerShellLimit>]
 public class BenchmarkDocsTests
 {
+#pragma warning disable TUNITEXP001
+    public sealed class PowerShellLimit : TUnit.Core.Interfaces.IAdaptiveParallelLimit
+#pragma warning restore TUNITEXP001
+    {
+        public int Limit => int.TryParse(Environment.GetEnvironmentVariable("RESERVOIR_PWSH_LIMIT"), out int limit) ? limit : 2;
+
+        public int MinimumLimit => 1;
+
+        public int MaximumLimit => int.TryParse(Environment.GetEnvironmentVariable("RESERVOIR_PWSH_MAX"), out int max) ? max : Environment.ProcessorCount;
+    }
+
     [Test]
     [Arguments(null)]
     [Arguments(".NET 8.0")]
