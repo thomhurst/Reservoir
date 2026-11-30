@@ -22,6 +22,11 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+  # Experimental TUnit option: scale the parallel test limit to measured CPU and memory load
+  # instead of a fixed limit. It needs .NET 8 or later; the .NET Framework smoke keeps a fixed
+  # limit. If a test fails only with this option, rerun it with `--maximum-parallel-tests` set
+  # to the highest limit TUnit reports. https://tunit.dev/docs/execution/parallelism#adaptive-parallelism
+  TUNIT_ADAPTIVE_PARALLELISM: 1
 
 jobs:
   test:
