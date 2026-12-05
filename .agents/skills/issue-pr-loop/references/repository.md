@@ -17,7 +17,7 @@ The mechanics the loop defers to:
 | Native sub-issue and `blocked_by` writes | [Issue relationships](#issue-relationships) below |
 | Worktree location, evidence directory, cleanup | [Worktrees](#worktrees) below and [WorktreeLifecycle.md](../../../../scripts/WorktreeLifecycle.md) |
 
-Lock owner variable: `RESERVOIR_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID`).
+Lock owner variable: `RESERVOIR_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`).
 
 Use commentary while active.
 
@@ -31,7 +31,7 @@ A benchmark you started (a `bench/**` push or a dispatched run) is reported in t
 
 ## Issue priority
 
-Priority labels here are `P0`, `P1`, and `P2`, not `priority:*`, and there is no `ci` label. Apply the tiers in [pick-an-issue.md](pick-an-issue.md) as `P0`, then `P1`, then `P2` and unlabelled issues. `scripts/Start-IssuePrLoop.ps1` reads no priority label: it ranks finished parents first, then issues that block the most others.
+Priority labels here are `P0`, `P1`, and `P2`, not `priority:*`, and there is no `ci` label. Apply the tiers in [pick-an-issue.md](pick-an-issue.md) as `P0`, then `P1`, then `P2` and unlabelled issues. `scripts/Start-IssuePrLoop.ps1` uses the same tiers, then ranks finished parents and issues that block the most others.
 
 ## Owner-reserved decisions
 
