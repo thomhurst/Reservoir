@@ -27,7 +27,7 @@ Never wait on an item. Pending CI, reviews, benchmark runs, reviewer replies, bo
 
 A benchmark you started (a `bench/**` push or a dispatched run) is reported in the PR description when a later iteration finds the run finished.
 
-`scripts/Start-IssuePrLoop.ps1` accepts one `RESULT:` value beyond the skill's grammar: `waiting #N: review`. Report it when a draft waits only for a required reviewer's verdict on its current head, and require it as a confirmed result when coordinating. The driver returns the item when a comment, review, or reaction changes, or when the deferral expires, so a dropped request can be repeated.
+`scripts/Start-IssuePrLoop.ps1` accepts `RESULT: waiting #N: review`. Report it when a draft waits only for a required reviewer's verdict on its current head, and require it as a confirmed result when coordinating. The driver returns the item when a comment, review, or reaction changes, or when the deferral expires, so a dropped request can be repeated.
 
 ## Issue priority
 
