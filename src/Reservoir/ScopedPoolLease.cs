@@ -2,12 +2,10 @@
 
 using System;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 namespace Reservoir;
 
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 internal ref struct ScopedPoolLease<T>
     where T : class
@@ -53,7 +51,6 @@ internal ref struct ScopedPoolLease<T>
     }
 }
 
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 internal static class ScopedPoolLeaseStateCache<T>
     where T : class
@@ -84,7 +81,6 @@ internal static class ScopedPoolLeaseStateCache<T>
     }
 }
 
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 internal static class ScopedPoolLeaseStateCache
 {
@@ -141,7 +137,6 @@ internal static class ScopedPoolLeaseStateCache
 // The version is written by its owning thread on every scoped rent and release, so the state
 // object keeps its own cache lines through the base-class leading pad and the allocated
 // subclass's trailing pad; see CacheLinePadded.
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 internal class ScopedPoolLeaseState : CacheLinePadded
 {
@@ -186,7 +181,6 @@ internal class ScopedPoolLeaseState : CacheLinePadded
     }
 }
 
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 internal sealed class PaddedScopedPoolLeaseState : ScopedPoolLeaseState
 {

@@ -1,7 +1,6 @@
 #nullable enable
 
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 namespace Reservoir;
@@ -17,7 +16,6 @@ namespace Reservoir;
 /// both pads in place, neighbouring objects never share a cache line with the hot fields, which
 /// matters once the GC compacts objects allocated by different threads next to each other.
 /// </remarks>
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 [StructLayout(LayoutKind.Explicit)]
 internal abstract class CacheLinePadded

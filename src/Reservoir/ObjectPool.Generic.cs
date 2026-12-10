@@ -18,7 +18,6 @@ namespace Reservoir;
 /// </summary>
 /// <typeparam name="T">The reference type stored by the pool.</typeparam>
 /// <typeparam name="TPolicy">The policy used to create, reset, and destroy objects.</typeparam>
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 public sealed class ObjectPool<T, TPolicy> : IDisposable
     where T : class
