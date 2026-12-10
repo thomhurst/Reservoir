@@ -39,3 +39,16 @@ dotnet test tests/Reservoir.NetStandard.Tests/Reservoir.NetStandard.Tests.csproj
 ```
 
 Linux builds the legacy consumer using reference assemblies but executes only the modern TUnit suites. CI's ARM64 job validates that its host is ARM64 and prints `dotnet --info` so architecture and runtime versions remain visible in the run logs.
+
+## Mutation testing
+
+[Mutato](https://mutato.dev) checks whether the `Reservoir.Tests` suite detects small changes to the library. `.mutato/config.json` holds the settings, and the tool manifest pins its version. From the repository root:
+
+```powershell
+dotnet tool restore
+dotnet mutato
+```
+
+The run builds in Release, as CI does, and writes an HTML report to `.mutato/reports/` (ignored by git). To check only the code a branch changes, add `--since origin/main`.
+
+The configuration leaves out `BenchmarkDocsTests`, which start processes and write files but exercise no library code. It also turns off `precompile`: Mutato's ReadyToRun step makes `CancellationTokenSourcePool` box its policy until tiered compilation recompiles the method, which fails the zero-allocation tests at baseline ([#234](https://github.com/thomhurst/Reservoir/issues/234)).
