@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <PackageReference Include="TUnit" Version="1.91.0" />
+    <!-- Control only: TUnit 1.91.1 brings System.Text.Json 10.0.16 itself. -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
