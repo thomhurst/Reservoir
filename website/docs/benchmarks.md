@@ -12,7 +12,7 @@ This covers the Reservoir core, collection, list, warm capacity and burst result
 Results below select .NET 10.0 and used BenchmarkDotNet 0.15.8 `.NET 10.0`, .NET 10.0.15, Linux Ubuntu 26.04.1 LTS, AMD EPYC 7763. Other runtimes remain in the raw reports. Nanosecond timings vary by machine; compare methods within a table.
 
 :::info Automated results
-Generated 2026-11-29 13:03 UTC from commit `a1f91e57032d`. See the [GitHub Actions run](https://github.com/thomhurst/Reservoir/actions/runs/46255925314) for logs and downloadable artifacts.
+Generated 2026-12-06 12:57 UTC from commit `ab03d1351897`. See the [GitHub Actions run](https://github.com/thomhurst/Reservoir/actions/runs/47641831361) for logs and downloadable artifacts.
 :::
 
 ## Core pool
@@ -21,10 +21,10 @@ The payload owns a 256-byte buffer. Lower ratio is better; `new` is the baseline
 
 | Method | Mean | Ratio | Allocated |
 | --- | ---: | ---: | ---: |
-| `new` | 22.46 ns | 1.00 | 304 B |
-| Reservoir | 14.97 ns | 0.67 | 0 B |
-| `Microsoft.Extensions.ObjectPool` | 14.77 ns | 0.66 | 0 B |
-| `ConcurrentBag<T>` pool | 36.01 ns | 1.60 | 0 B |
+| `new` | 21.96 ns | 1.00 | 304 B |
+| Reservoir | 15.83 ns | 0.72 | 0 B |
+| `Microsoft.Extensions.ObjectPool` | 14.96 ns | 0.68 | 0 B |
+| `ConcurrentBag<T>` pool | 35.65 ns | 1.62 | 0 B |
 
 ## Capacity scaling
 
@@ -32,33 +32,33 @@ Small pools use cache-line-separated slots. Large pools use dense striped storag
 
 | Retained capacity | Warm rent/return | Empty rent | Drain and refill |
 | ---: | ---: | ---: | ---: |
-| 32 | 15.38 ns | 22.63 ns | 1.36 μs |
-| 256 | 15.95 ns | 15.00 ns | 7.96 μs |
-| 4,096 | 15.93 ns | 15.43 ns | 113.08 μs |
-| 65,536 | 16.24 ns | 14.84 ns | 2,034.74 μs |
+| 32 | 15.77 ns | 22.47 ns | 1.34 μs |
+| 256 | 15.92 ns | 14.93 ns | 7.22 μs |
+| 4,096 | 15.89 ns | 14.78 ns | 123.19 μs |
+| 65,536 | 16.24 ns | 14.79 ns | 1,854.15 μs |
 
 ## Warm allocation guarantee
 
 | Pool | Mean | Allocated |
 | --- | ---: | ---: |
-| `ObjectPool` | 19.12 ns | 0 B |
-| `ListPool` | 13.01 ns | 0 B |
-| `DictionaryPool` | 13.53 ns | 0 B |
-| `HashSetPool` | 13.91 ns | 0 B |
-| `QueuePool` | 14.40 ns | 0 B |
-| `StackPool` | 14.82 ns | 0 B |
-| `StringBuilderPool` | 13.52 ns | 0 B |
+| `ObjectPool` | 13.99 ns | 0 B |
+| `ListPool` | 13.04 ns | 0 B |
+| `DictionaryPool` | 13.56 ns | 0 B |
+| `HashSetPool` | 13.05 ns | 0 B |
+| `QueuePool` | 14.30 ns | 0 B |
+| `StackPool` | 13.02 ns | 0 B |
+| `StringBuilderPool` | 13.56 ns | 0 B |
 
 ## Specialized workloads
 
 | Workload | Baseline | Reservoir | Baseline allocated | Reservoir allocated |
 | --- | ---: | ---: | ---: | ---: |
-| `StringBuilder`, append 128 chars | 46.48 ns | 20.37 ns | 400 B | 0 B |
-| `List<int>`, 8 items | 24.82 ns | 27.51 ns | 88 B | 0 B |
-| `List<int>`, 128 items | 225.07 ns | 206.74 ns | 568 B | 0 B |
-| `List<int>`, 2,048 items | 3,587.97 ns | 3,128.86 ns | 8,248 B | 0 B |
+| `StringBuilder`, append 128 chars | 45.50 ns | 22.71 ns | 400 B | 0 B |
+| `List<int>`, 8 items | 24.12 ns | 27.51 ns | 88 B | 0 B |
+| `List<int>`, 128 items | 232.04 ns | 206.19 ns | 568 B | 0 B |
+| `List<int>`, 2,048 items | 3,610.37 ns | 3,119.07 ns | 8,248 B | 0 B |
 
-The single-thread TLS `StringBuilder` cache measured 15.25 ns and 0 B; it gives up cross-thread reuse and bounded shared capacity. `ObjectPool.RentScoped(out T)` measured 16.81 ns and 0 B, `RentScoped()` measured 17.70 ns and 0 B, and manual rent/return measured 14.59 ns and 0 B. Allocations are per operation in the selected runtime and job.
+The single-thread TLS `StringBuilder` cache measured 15.14 ns and 0 B; it gives up cross-thread reuse and bounded shared capacity. `ObjectPool.RentScoped(out T)` measured 16.86 ns and 0 B, `RentScoped()` measured 18.45 ns and 0 B, and manual rent/return measured 14.60 ns and 0 B. Allocations are per operation in the selected runtime and job.
 <!-- BENCHMARK_RESULTS_END -->
 
 ## Choosing a rental API
@@ -127,5 +127,5 @@ uses the host's matching asset and the full benchmark suite. Both selections run
 before measuring each revision; the logs print the loaded Reservoir asset.
 
 <!-- BENCHMARK_RESULTS_LINK_START -->
-Raw Markdown, CSV, and HTML exports—including capacity scaling and 1–32 worker contention results—are available from the [GitHub Actions run](https://github.com/thomhurst/Reservoir/actions/runs/46255925314).
+Raw Markdown, CSV, and HTML exports—including capacity scaling and 1–32 worker contention results—are available from the [GitHub Actions run](https://github.com/thomhurst/Reservoir/actions/runs/47641831361).
 <!-- BENCHMARK_RESULTS_LINK_END -->

@@ -17,7 +17,7 @@ The mechanics the loop defers to:
 | Native sub-issue and `blocked_by` writes | [Issue relationships](#issue-relationships) below |
 | Worktree location, evidence directory, cleanup | [Worktrees](#worktrees) below and [WorktreeLifecycle.md](../../../../scripts/WorktreeLifecycle.md) |
 
-Lock owner variable: `RESERVOIR_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID`).
+Lock owner variable: `RESERVOIR_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`).
 
 Use commentary while active.
 
@@ -27,11 +27,11 @@ Never wait on an item. Pending CI, reviews, benchmark runs, reviewer replies, bo
 
 A benchmark you started (a `bench/**` push or a dispatched run) is reported in the PR description when a later iteration finds the run finished.
 
-`scripts/Start-IssuePrLoop.ps1` accepts one `RESULT:` value beyond the skill's grammar: `waiting #N: review`. Report it when a draft waits only for a required reviewer's verdict on its current head, and require it as a confirmed result when coordinating. The driver returns the item when a comment, review, or reaction changes, or when the deferral expires, so a dropped request can be repeated.
+`scripts/Start-IssuePrLoop.ps1` accepts `RESULT: waiting #N: review`. Report it when a draft waits only for a required reviewer's verdict on its current head, and require it as a confirmed result when coordinating. The driver returns the item when a comment, review, or reaction changes, or when the deferral expires, so a dropped request can be repeated.
 
 ## Issue priority
 
-Priority labels here are `P0`, `P1`, and `P2`, not `priority:*`, and there is no `ci` label. Apply the tiers in [pick-an-issue.md](pick-an-issue.md) as `P0`, then `P1`, then `P2` and unlabelled issues. `scripts/Start-IssuePrLoop.ps1` reads no priority label: it ranks finished parents first, then issues that block the most others.
+Priority labels here are `P0`, `P1`, and `P2`, not `priority:*`, and there is no `ci` label. Apply the tiers in [pick-an-issue.md](pick-an-issue.md) as `P0`, then `P1`, then `P2` and unlabelled issues. `scripts/Start-IssuePrLoop.ps1` uses the same tiers, then ranks finished parents and issues that block the most others.
 
 ## Owner-reserved decisions
 
