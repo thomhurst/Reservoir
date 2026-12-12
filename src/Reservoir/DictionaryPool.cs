@@ -157,7 +157,7 @@ public sealed class DictionaryPool<TKey, TValue>
     {
         if (dictionary is null)
         {
-            throw new ArgumentNullException("obj");
+            throw new ArgumentNullException(nameof(dictionary));
         }
     }
 

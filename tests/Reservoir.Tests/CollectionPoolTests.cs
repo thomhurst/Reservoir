@@ -502,12 +502,19 @@ public class CollectionPoolTests
     [Test]
     public async Task ReturningNullThrows()
     {
-        await Assert.That(() => new ListPool<int>().Return(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new DictionaryPool<int, int>().Return(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new HashSetPool<int>().Return(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new StackPool<int>().Return(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new QueuePool<int>().Return(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new StringBuilderPool().Return(null!)).Throws<ArgumentNullException>();
+        await AssertNullParameter(() => new ListPool<int>().Return(null!), "list");
+        await AssertNullParameter(() => new DictionaryPool<int, int>().Return(null!), "dictionary");
+        await AssertNullParameter(() => new HashSetPool<int>().Return(null!), "set");
+        await AssertNullParameter(() => new StackPool<int>().Return(null!), "stack");
+        await AssertNullParameter(() => new QueuePool<int>().Return(null!), "queue");
+        await AssertNullParameter(() => new StringBuilderPool().Return(null!), "builder");
+
+        static async Task AssertNullParameter(Action action, string expectedName)
+        {
+            ArgumentNullException? error = await Assert.That(action).Throws<ArgumentNullException>();
+
+            await Assert.That(error?.ParamName).IsEqualTo(expectedName);
+        }
     }
 
     [Test]
