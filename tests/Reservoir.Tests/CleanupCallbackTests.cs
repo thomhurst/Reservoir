@@ -54,6 +54,7 @@ public class CleanupCallbackTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task ConcurrentScopedRentalsAndClearsPreserveExclusiveOwnership()
     {
         using var pool = new ObjectPool<Item, Policy>(default, 4);
@@ -63,6 +64,7 @@ public class CleanupCallbackTests
             {
                 for (int i = 0; i < 50_000; i++)
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     token.ThrowIfCancellationRequested();
                     using PooledLease<Item, Policy> lease = pool.RentScoped();
                     Item item = lease.Value;
@@ -88,6 +90,7 @@ public class CleanupCallbackTests
             {
                 while (!token.IsCancellationRequested)
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     pool.Clear();
                 }
             });
@@ -121,6 +124,7 @@ public class CleanupCallbackTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(false, false)]
     [Arguments(false, true)]
     [Arguments(true, false)]

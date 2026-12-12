@@ -388,6 +388,7 @@ public class ScopedRentalTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(1)]
     [Arguments(32)]
     [Arguments(65)]
@@ -415,6 +416,7 @@ public class ScopedRentalTests
         using PooledLease<Item, Policy> lease = pool.RentScoped();
         if (depth == 1)
         {
+            ConcurrentTestWorkers.Checkpoint();
             barrier.SignalAndWait(token);
         }
         else
@@ -482,6 +484,7 @@ public class ScopedRentalTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(1)]
     [Arguments(65)]
     public async Task ConcurrentClearAndDisposeNeverExposeDestroyedItems(int capacity)
@@ -494,6 +497,7 @@ public class ScopedRentalTests
             {
                 for (int i = 0; i < 10000; i++)
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     token.ThrowIfCancellationRequested();
                     try
                     {
@@ -505,6 +509,7 @@ public class ScopedRentalTests
 
                         if (i == 0)
                         {
+                            ConcurrentTestWorkers.Checkpoint();
                             start.SignalAndWait(token);
                         }
 
@@ -523,9 +528,11 @@ public class ScopedRentalTests
                 }
             })), background: token =>
             {
+                ConcurrentTestWorkers.Checkpoint();
                 start.SignalAndWait(token);
                 for (int i = 0; i < 100 && !token.IsCancellationRequested; i++)
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     pool.Clear();
                     Thread.Yield();
                 }

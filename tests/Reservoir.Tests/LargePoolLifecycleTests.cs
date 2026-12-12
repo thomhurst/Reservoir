@@ -5,6 +5,7 @@ namespace Reservoir.Tests;
 public class LargePoolLifecycleTests
 {
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(1)]
     [Arguments(8)]
     [Arguments(64)]
@@ -20,9 +21,11 @@ public class LargePoolLifecycleTests
         Action<CancellationToken>[] workers = Enumerable.Range(0, WorkerCount)
             .Select<int, Action<CancellationToken>>(_ => token =>
             {
+                ConcurrentTestWorkers.Checkpoint();
                 start.SignalAndWait(token);
                 for (int i = 0; i < 20_000; i++)
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     token.ThrowIfCancellationRequested();
                     Item item;
                     try
@@ -52,9 +55,11 @@ public class LargePoolLifecycleTests
 
         Action<CancellationToken> clearing = token =>
         {
+            ConcurrentTestWorkers.Checkpoint();
             start.SignalAndWait(token);
             for (int i = 0; i < 500; i++)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 pool.Clear();
                 Thread.Yield();
@@ -63,6 +68,7 @@ public class LargePoolLifecycleTests
             // Ensure at least one completed return even if the clearer was scheduled first.
             while (Volatile.Read(ref state.Returned) == 0)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 Thread.Yield();
             }

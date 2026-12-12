@@ -254,6 +254,7 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task ConcurrentStressPreservesOwnershipAndFreshState()
     {
         const int Iterations = 10_000;
@@ -277,6 +278,7 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task ConcurrentTimerDisarmStressNeverProducesCanceledRental()
     {
         const int WorkerCount = 16;
@@ -295,6 +297,7 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task ConcurrentScopedStressPreservesOwnershipAndFreshState()
     {
         const int WorkerCount = 8;
@@ -473,6 +476,7 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task ConcurrentScopedReturnAfterDisposePermanentlyDisposesSource()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
@@ -485,10 +489,12 @@ public class CancellationTokenSourcePoolTests
             {
                 using CancellationTokenSourcePool.Lease lease = pool.RentScoped(out outstanding);
                 rented.Set();
+                ConcurrentTestWorkers.Checkpoint();
                 release.Wait(token);
             },
             token =>
             {
+                ConcurrentTestWorkers.Checkpoint();
                 rented.Wait(token);
                 pool.Dispose();
                 release.Set();
@@ -500,6 +506,7 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task ScopedReturnRacingDisposeNeverRetainsSource()
     {
         const int Iterations = 2_000;
@@ -518,6 +525,7 @@ public class CancellationTokenSourcePoolTests
                 for (int i = 0; i < Iterations; i++)
                 {
                     using CancellationTokenSourcePool.Lease lease = pools[i].RentScoped(out sources[i]);
+                    ConcurrentTestWorkers.Checkpoint();
                     barrier.SignalAndWait(token);
                 }
             },
@@ -525,6 +533,7 @@ public class CancellationTokenSourcePoolTests
             {
                 for (int i = 0; i < Iterations; i++)
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     barrier.SignalAndWait(token);
                     pools[i].Dispose();
                 }
@@ -758,10 +767,12 @@ public class CancellationTokenSourcePoolTests
         int iterations,
         CancellationToken token)
     {
+        ConcurrentTestWorkers.Checkpoint();
         start.SignalAndWait(token);
 
         for (int iteration = 0; iteration < iterations; iteration++)
         {
+            ConcurrentTestWorkers.Checkpoint();
             token.ThrowIfCancellationRequested();
             CancellationTokenSource source = pool.Rent();
             state.TrackRental(source);
@@ -812,10 +823,12 @@ public class CancellationTokenSourcePoolTests
         int iterations,
         CancellationToken token)
     {
+        ConcurrentTestWorkers.Checkpoint();
         start.SignalAndWait(token);
 
         for (int iteration = 0; iteration < iterations; iteration++)
         {
+            ConcurrentTestWorkers.Checkpoint();
             token.ThrowIfCancellationRequested();
             CancellationTokenSource source = pool.Rent();
             state.TrackRental(source);
@@ -842,10 +855,12 @@ public class CancellationTokenSourcePoolTests
         int iterations,
         CancellationToken token)
     {
+        ConcurrentTestWorkers.Checkpoint();
         start.SignalAndWait(token);
 
         for (int iteration = 0; iteration < iterations; iteration++)
         {
+            ConcurrentTestWorkers.Checkpoint();
             token.ThrowIfCancellationRequested();
             using CancellationTokenSourcePool.Lease lease = pool.RentScoped();
             CancellationTokenSource source = lease.Value;

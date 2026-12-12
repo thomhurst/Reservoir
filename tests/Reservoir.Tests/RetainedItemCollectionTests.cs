@@ -31,11 +31,12 @@ public class RetainedItemCollectionTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(1)]
     [Arguments(9)]
     public async Task CapturedItemsAreCollectibleAfterCleanupThrows(int workerCount)
     {
-        var state = new State { Failure = new InvalidOperationException("Cleanup failed.") };
+        var state = new State();
         // Capacity covers every worker so each returned item is retained until Clear.
         using var pool = new ObjectPool<Item, Policy>(new Policy(state), workerCount);
         var items = new WeakReference<Item>[workerCount];
@@ -44,6 +45,8 @@ public class RetainedItemCollectionTests
         await ConcurrentTestWorkers.RunAsync(Enumerable.Range(0, workerCount)
             .Select<int, Action<CancellationToken>>(index => token => items[index] = SeedTogether(pool, rented, token)));
 
+        // Arm the failure only after seeding so Dispose cannot mask a worker timeout.
+        state.Failure = new InvalidOperationException("Cleanup failed.");
         await Assert.That(() => pool.Clear()).Throws<InvalidOperationException>();
 
         bool alive = items.Any(CollectAndCheck);
@@ -74,6 +77,7 @@ public class RetainedItemCollectionTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(false)]
     [Arguments(true)]
     public async Task ConcurrentRentClearDisposeAndGcPreserveOwnership(bool scoped)
@@ -85,9 +89,11 @@ public class RetainedItemCollectionTests
         IEnumerable<Action<CancellationToken>> workers = Enumerable.Range(0, 4)
             .Select<int, Action<CancellationToken>>(_ => token =>
             {
+                ConcurrentTestWorkers.Checkpoint();
                 start.SignalAndWait(token);
                 while (true)
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     token.ThrowIfCancellationRequested();
                     try
                     {
@@ -114,9 +120,11 @@ public class RetainedItemCollectionTests
 
         await ConcurrentTestWorkers.RunAsync(workers.Append(token =>
         {
+            ConcurrentTestWorkers.Checkpoint();
             start.SignalAndWait(token);
             for (int i = 0; i < 500; i++)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 pool.Clear();
                 if ((i & 31) == 0)
@@ -125,6 +133,7 @@ public class RetainedItemCollectionTests
                 }
             }
 
+            ConcurrentTestWorkers.Checkpoint();
             returned.Wait(token);
             pool.Dispose();
         }));
@@ -134,6 +143,7 @@ public class RetainedItemCollectionTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task ConcurrentScopedSourcesClearDisposeAndGcPreserveOwnership()
     {
         using var pool = new CancellationTokenSourcePool(4);
@@ -142,9 +152,11 @@ public class RetainedItemCollectionTests
         IEnumerable<Action<CancellationToken>> workers = Enumerable.Range(0, 4)
             .Select<int, Action<CancellationToken>>(_ => token =>
             {
+                ConcurrentTestWorkers.Checkpoint();
                 start.SignalAndWait(token);
                 while (true)
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     token.ThrowIfCancellationRequested();
                     CancellationTokenSourcePool.Lease lease;
                     try
@@ -170,9 +182,11 @@ public class RetainedItemCollectionTests
 
         await ConcurrentTestWorkers.RunAsync(workers.Append(token =>
         {
+            ConcurrentTestWorkers.Checkpoint();
             start.SignalAndWait(token);
             for (int i = 0; i < 500; i++)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 pool.Clear();
                 if ((i & 31) == 0)
@@ -181,6 +195,7 @@ public class RetainedItemCollectionTests
                 }
             }
 
+            ConcurrentTestWorkers.Checkpoint();
             returned.Wait(token);
             pool.Dispose();
         }));
@@ -258,6 +273,7 @@ public class RetainedItemCollectionTests
         CancellationToken token)
     {
         using PooledLease<Item, Policy> lease = pool.RentScoped();
+        ConcurrentTestWorkers.Checkpoint();
         rented.SignalAndWait(token);
         return new WeakReference<Item>(lease.Value);
     }

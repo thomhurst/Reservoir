@@ -208,6 +208,7 @@ public class ObjectPoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(1)]
     [Arguments(32)]
     [Arguments(64)]
@@ -232,9 +233,11 @@ public class ObjectPoolTests
                 StressPoolUntilDisposed(pool, state, start, workerIndex, token));
         Action<CancellationToken> clearer = token =>
         {
+            ConcurrentTestWorkers.Checkpoint();
             start.SignalAndWait(token);
             for (int i = 0; i < ClearCount; i++)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 pool.Clear();
                 Thread.SpinWait(16);
@@ -246,6 +249,7 @@ public class ObjectPoolTests
             // so at least one return — and its reset — must eventually land.
             while (Volatile.Read(ref state.ResetCount) == 0)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 Thread.SpinWait(64);
             }
@@ -287,6 +291,7 @@ public class ObjectPoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task RentReturnStressPreservesOwnershipAndStateAcrossWorkerCounts()
     {
         const int Capacity = 32;
@@ -338,6 +343,7 @@ public class ObjectPoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task LargePoolPreservesOwnershipUnderContention()
     {
         const int Capacity = 256;
@@ -379,6 +385,7 @@ public class ObjectPoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task LargePoolReusesInstanceAcrossThreadHandoffs()
     {
         const int Iterations = 20_000;
@@ -395,9 +402,11 @@ public class ObjectPoolTests
         {
             for (int i = 0; i < Iterations; i++)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 handoff = pool.Rent();
                 rented.Release();
+                ConcurrentTestWorkers.Checkpoint();
                 if (!returned.Wait(TimeSpan.FromSeconds(10), token))
                 {
                     throw new TimeoutException("Return thread did not complete the handoff.");
@@ -410,6 +419,7 @@ public class ObjectPoolTests
             for (int i = 0; i < Iterations; i++)
             {
                 token.ThrowIfCancellationRequested();
+                ConcurrentTestWorkers.Checkpoint();
                 if (!rented.Wait(TimeSpan.FromSeconds(10), token))
                 {
                     throw new TimeoutException("Rent thread did not complete the handoff.");
@@ -427,6 +437,7 @@ public class ObjectPoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(1)]
     [Arguments(2)]
     public async Task SmallPoolReusesInstancesAcrossThreadHandoffs(int inFlight)
@@ -448,6 +459,7 @@ public class ObjectPoolTests
         {
             for (int i = 0; i < Iterations; i++)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 for (int j = 0; j < handoff.Length; j++)
                 {
@@ -462,6 +474,7 @@ public class ObjectPoolTests
                 }
 
                 rented.Release();
+                ConcurrentTestWorkers.Checkpoint();
                 if (!returned.Wait(TimeSpan.FromSeconds(10), token))
                 {
                     throw new TimeoutException("Return thread did not complete the handoff.");
@@ -474,6 +487,7 @@ public class ObjectPoolTests
             for (int i = 0; i < Iterations; i++)
             {
                 token.ThrowIfCancellationRequested();
+                ConcurrentTestWorkers.Checkpoint();
                 if (!rented.Wait(TimeSpan.FromSeconds(10), token))
                 {
                     throw new TimeoutException("Rent thread did not complete the handoff.");
@@ -502,10 +516,12 @@ public class ObjectPoolTests
         int iterations,
         CancellationToken token)
     {
+        ConcurrentTestWorkers.Checkpoint();
         start.SignalAndWait(token);
 
         for (int iteration = 0; iteration < iterations; iteration++)
         {
+            ConcurrentTestWorkers.Checkpoint();
             token.ThrowIfCancellationRequested();
             StressItem item = pool.Rent();
             if (Interlocked.Exchange(ref item.InUse, 1) != 0)
@@ -533,11 +549,13 @@ public class ObjectPoolTests
         int workerIndex,
         CancellationToken token)
     {
+        ConcurrentTestWorkers.Checkpoint();
         start.SignalAndWait(token);
         int iteration = 0;
 
         while (Volatile.Read(ref state.Stopping) == 0)
         {
+            ConcurrentTestWorkers.Checkpoint();
             token.ThrowIfCancellationRequested();
             StressItem item;
             try
