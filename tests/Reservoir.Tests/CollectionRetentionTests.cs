@@ -1,0 +1,153 @@
+using System.Text;
+
+namespace Reservoir.Tests;
+
+public class CollectionRetentionTests
+{
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ListRentalsShareRetentionAsync(bool returnManualFirst)
+    {
+        var pool = new ListPool<int>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckSharedRetentionAsync<List<int>>(pool.Rent, pool.Return, use =>
+        {
+            using ListPool<int>.Lease lease = pool.RentScoped(out List<int> item);
+            use(item);
+            return item;
+        }, item => item.Add(1), item => item.Count, returnManualFirst);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task QueueRentalsShareRetentionAsync(bool returnManualFirst)
+    {
+        var pool = new QueuePool<int>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckSharedRetentionAsync<Queue<int>>(pool.Rent, pool.Return, use =>
+        {
+            using QueuePool<int>.Lease lease = pool.RentScoped(out Queue<int> item);
+            use(item);
+            return item;
+        }, item => item.Enqueue(1), item => item.Count, returnManualFirst);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task StackRentalsShareRetentionAsync(bool returnManualFirst)
+    {
+        var pool = new StackPool<int>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckSharedRetentionAsync<Stack<int>>(pool.Rent, pool.Return, use =>
+        {
+            using StackPool<int>.Lease lease = pool.RentScoped(out Stack<int> item);
+            use(item);
+            return item;
+        }, item => item.Push(1), item => item.Count, returnManualFirst);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task DictionaryRentalsShareRetentionAsync(bool returnManualFirst)
+    {
+        var pool = new DictionaryPool<int, int>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckSharedRetentionAsync<Dictionary<int, int>>(pool.Rent, pool.Return, use =>
+        {
+            using DictionaryPool<int, int>.Lease lease = pool.RentScoped(out Dictionary<int, int> item);
+            use(item);
+            return item;
+        }, item => item.Add(1, 2), item => item.Count, returnManualFirst);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task HashSetRentalsShareRetentionAsync(bool returnManualFirst)
+    {
+        var pool = new HashSetPool<int>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckSharedRetentionAsync<HashSet<int>>(pool.Rent, pool.Return, use =>
+        {
+            using HashSetPool<int>.Lease lease = pool.RentScoped(out HashSet<int> item);
+            use(item);
+            return item;
+        }, item => item.Add(1), item => item.Count, returnManualFirst);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task StringBuilderRentalsShareRetentionAsync(bool returnManualFirst)
+    {
+        var pool = new StringBuilderPool(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckSharedRetentionAsync<StringBuilder>(pool.Rent, pool.Return, use =>
+        {
+            using StringBuilderPool.Lease lease = pool.RentScoped(out StringBuilder item);
+            use(item);
+            return item;
+        }, item => item.Append('x'), item => item.Length, returnManualFirst);
+    }
+
+    private static async Task CheckSharedRetentionAsync<T>(
+        Func<T> rent,
+        Action<T> giveBack,
+        Func<Action<T>, T> useScoped,
+        Action<T> populate,
+        Func<T, int> count,
+        bool returnManualFirst) where T : class
+    {
+        T original = rent();
+        populate(original);
+        giveBack(original);
+
+        int scopedCount = -1;
+        T fromManual = useScoped(item =>
+        {
+            scopedCount = count(item);
+            populate(item);
+        });
+
+        T manual = rent();
+        int manualCount = count(manual);
+        populate(manual);
+        T scoped = useScoped(item =>
+        {
+            populate(item);
+
+            if (returnManualFirst)
+            {
+                giveBack(manual);
+            }
+        });
+
+        if (!returnManualFirst)
+        {
+            giveBack(manual);
+        }
+
+        T nextManual = rent();
+        int nextManualCount = count(nextManual);
+        int nextScopedCount = -1;
+        T nextScoped = useScoped(item => nextScopedCount = count(item));
+        giveBack(nextManual);
+
+        await Assert.That(fromManual).IsSameReferenceAs(original);
+        await Assert.That(scopedCount).IsEqualTo(0);
+        await Assert.That(manual).IsSameReferenceAs(fromManual);
+        await Assert.That(manualCount).IsEqualTo(0);
+        await Assert.That(scoped).IsNotSameReferenceAs(manual);
+        await Assert.That(nextScoped).IsNotSameReferenceAs(nextManual);
+        await Assert.That(nextManualCount).IsEqualTo(0);
+        await Assert.That(nextScopedCount).IsEqualTo(0);
+
+        bool reusedManual = ReferenceEquals(nextManual, manual) || ReferenceEquals(nextScoped, manual);
+        bool reusedScoped = ReferenceEquals(nextManual, scoped) || ReferenceEquals(nextScoped, scoped);
+        await Assert.That(reusedManual ^ reusedScoped).IsTrue();
+    }
+}
