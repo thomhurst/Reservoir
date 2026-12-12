@@ -155,7 +155,7 @@ public sealed class HashSetPool<T>
     {
         if (set is null)
         {
-            throw new ArgumentNullException("obj");
+            throw new ArgumentNullException(nameof(set));
         }
     }
 

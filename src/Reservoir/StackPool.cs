@@ -119,7 +119,7 @@ public sealed class StackPool<T>
     {
         if (stack is null)
         {
-            throw new ArgumentNullException("obj");
+            throw new ArgumentNullException(nameof(stack));
         }
     }
 
