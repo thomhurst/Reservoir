@@ -2,7 +2,6 @@
 
 using System;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Reservoir;
@@ -98,7 +97,6 @@ public sealed class StringBuilderPool
         _pool.ReturnWithoutReset(builder);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryReset(StringBuilder builder)
     {
         if (Policy.Reset(builder, MaximumRetainedCapacity))
@@ -133,7 +131,6 @@ public sealed class StringBuilderPool
             return new();
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static bool Reset(StringBuilder obj, int maximumRetainedCapacity)
         {
             if (obj.MaxCapacity != int.MaxValue
