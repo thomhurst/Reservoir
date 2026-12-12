@@ -131,32 +131,11 @@ internal sealed class StripedObjectStore<T>
 
     // Each stripe is a bounded MPMC ring (Vyukov): a per-cell sequence number tells a claimant
     // whether the cell is ready, so a pop or push owns its cell after a single head or tail CAS.
-    //
-    // Poppers own the head line and pushers own the tail line. Each end keeps a cached copy of
-    // the opposite index on its own line, so it reads the other end's line only when the cached
-    // copy says the ring may be empty (for a pop) or full (for a push). Every cached value is an
-    // earlier read of an index that never decreases, so it can only understate the items
-    // available to a pop or the room available to a push: a stale copy costs a refresh, never an
-    // extra item. 32-bit runtimes can tear a 64-bit field, so they read the opposite index.
     private static bool TryPop(Stripe stripe, out T? item)
     {
         long position = Volatile.Read(ref stripe.Head);
-        if (IntPtr.Size == 8)
-        {
-            if (position - Volatile.Read(ref stripe.CachedTail) >= 0)
-            {
-                // An empty stripe answers from its index lines alone, without touching a cell.
-                long tail = Volatile.Read(ref stripe.Tail);
-                if (tail == position)
-                {
-                    item = null;
-                    return false;
-                }
-
-                Volatile.Write(ref stripe.CachedTail, tail);
-            }
-        }
-        else if (Volatile.Read(ref stripe.Tail) == position)
+        // An empty stripe answers from its head/tail line alone, without touching a cell.
+        if (Volatile.Read(ref stripe.Tail) == position)
         {
             item = null;
             return false;
@@ -212,35 +191,11 @@ internal sealed class StripedObjectStore<T>
     {
         // Reject a full stripe before loading the cell array or setting up the retry loop.
         long position = Volatile.Read(ref stripe.Tail);
-        return HasRoom(stripe, position) && TryPushWithRoom(stripe, item, position);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool HasRoom(Stripe stripe, long position)
-    {
         int capacity = stripe.Capacity;
-        if (IntPtr.Size == 8 && position - Volatile.Read(ref stripe.CachedHead) < capacity)
-        {
-            return true;
-        }
-
-        // The ring rounds up to a power of two. Check the exact capacity against the live
-        // head before rejecting a return, even when the cached head suggests a full ring.
-        long head = Volatile.Read(ref stripe.Head);
-        if (position - head >= capacity)
-        {
-            return false;
-        }
-
-        if (IntPtr.Size == 8)
-        {
-            Volatile.Write(ref stripe.CachedHead, head);
-        }
-
-        return true;
+        return position - Volatile.Read(ref stripe.Head) < capacity && TryPushWithRoom(stripe, item, position, capacity);
     }
 
-    private static bool TryPushWithRoom(Stripe stripe, T item, long position)
+    private static bool TryPushWithRoom(Stripe stripe, T item, long position, int capacity)
     {
         Cell[] cells = stripe.Cells;
         int mask = stripe.Mask;
@@ -273,7 +228,8 @@ internal sealed class StripedObjectStore<T>
                 position = Volatile.Read(ref stripe.Tail);
             }
         }
-        while (HasRoom(stripe, position));
+        // The ring rounds up to a power of two. Recheck the exact capacity after every retry.
+        while (position - Volatile.Read(ref stripe.Head) < capacity);
 
         return false;
     }
@@ -326,22 +282,18 @@ internal sealed class StripedObjectStore<T>
         return (uint)(((((multiplier * value) >> 32) + 1) * divisor) >> 32);
     }
 
-    // A stripe is the unit of contention. The base-class leading pad and the allocated subclass's
-    // trailing pad keep neighbouring objects off its lines (see CacheLinePadded), and each level
-    // below ends with a full cache-line pad so that no two groups share a line: the read-only
-    // ring description, the direct slot, the consumer (head) end, and the producer (tail) end.
-    // Every level is a separate class because auto layout places a class's references before its
-    // value-type fields, so a pad declared in the same class could not separate two references.
-    private abstract class StripeRing : CacheLinePadded
+    // A stripe is the unit of contention, so its hot fields get their own cache lines through the
+    // base-class leading pad and the allocated subclass's trailing pad; see CacheLinePadded.
+    private class Stripe : CacheLinePadded
     {
         internal readonly Cell[] Cells;
         internal readonly int Mask;
         internal readonly int Capacity;
-#pragma warning disable CS0169 // The field is only there to occupy space.
-        private readonly CacheLinePad _ringPad;
-#pragma warning restore CS0169
+        internal long Head;
+        internal long Tail;
+        internal T? FastItem;
 
-        protected StripeRing(int capacity)
+        internal Stripe(int capacity)
         {
             // The directly exchanged item replaces one ring cell in the exact capacity.
             Capacity = capacity - 1;
@@ -357,44 +309,6 @@ internal sealed class StripedObjectStore<T>
             {
                 Cells[i].Sequence = i;
             }
-        }
-    }
-
-    private abstract class StripeFastItem : StripeRing
-    {
-        internal T? FastItem;
-#pragma warning disable CS0169 // The field is only there to occupy space.
-        private readonly CacheLinePad _fastItemPad;
-#pragma warning restore CS0169
-
-        protected StripeFastItem(int capacity)
-            : base(capacity)
-        {
-        }
-    }
-
-    private abstract class StripeHead : StripeFastItem
-    {
-        internal long Head;
-        internal long CachedTail;
-#pragma warning disable CS0169 // The field is only there to occupy space.
-        private readonly CacheLinePad _headPad;
-#pragma warning restore CS0169
-
-        protected StripeHead(int capacity)
-            : base(capacity)
-        {
-        }
-    }
-
-    private abstract class Stripe : StripeHead
-    {
-        internal long Tail;
-        internal long CachedHead;
-
-        protected Stripe(int capacity)
-            : base(capacity)
-        {
         }
     }
 
