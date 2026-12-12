@@ -1,15 +1,21 @@
 name: Claude Code Review
 
 on:
-  # pull_request_target, not pull_request: for pull requests from forks GitHub
-  # withholds secrets, refuses to mint an OIDC token, and forces GITHUB_TOKEN to
-  # read-only regardless of the permissions block below, so the review could
-  # never run - let alone be posted - for external contributors.
+  # pull_request, not pull_request_target: since 2026-12-02 GitHub's default Actions policy
+  # blocks pull_request_target on public repositories, and every such run ended in
+  # startup_failure (#236). Under pull_request, a pull request from a fork gets no secrets
+  # and a read-only GITHUB_TOKEN, so no review can run for it. The claude-review job still
+  # runs for forks and fails on purpose: a skipped job would count as a passing required
+  # check. A maintainer reviews a fork PR with workflow_dispatch and merges it by hand.
   #
-  # This trigger runs in the context of the base repository, so the checked-out
-  # PR head is UNTRUSTED CODE. Keep permissions minimal, never check the head
-  # out at the workspace root, and never grant Claude an unrestricted tool.
-  pull_request_target:
+  # Under pull_request the workflow file comes from the PR merge commit, so a same-repository
+  # PR author can edit this workflow, its permissions or its prompt. Such authors already
+  # have write access, so this review is an automated reviewer, not a trusted security gate.
+  #
+  # Treat the checked-out PR head as UNTRUSTED CODE anyway: dispatched reviews of fork PRs
+  # check it out too. Keep permissions minimal, never check the head out at the workspace
+  # root, and never grant Claude an unrestricted tool.
+  pull_request:
     # Drafts are reviewed on open and on every push, before CI runs. `ready_for_review` is
     # omitted: marking ready does not change the head, which was already reviewed as a draft.
     types: [opened, synchronize, reopened]
@@ -27,11 +33,13 @@ concurrency:
 jobs:
   # Auto-merge is armed for one reviewed head. A push makes an unreviewed head, so disarm it;
   # the agent re-arms with scripts/Enable-AutoMerge.ps1 after the new head's review. This job
-  # runs no PR code.
+  # runs no PR code. A fork PR's read-only token cannot disarm, so forks are excluded here
+  # and fail in claude-review instead.
   disarm-auto-merge:
     if: |
-      github.event_name == 'pull_request_target' &&
+      github.event_name == 'pull_request' &&
       github.event.action == 'synchronize' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.auto_merge != null
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -51,7 +59,8 @@ jobs:
   claude-review:
     needs: disarm-auto-merge
     # `!cancelled()` lets this run when the disarm job was skipped. A failed disarm fails this
-    # check, so the head cannot merge while auto-merge may still be armed on it.
+    # check, so the head cannot merge while auto-merge may still be armed on it. Fork PRs run
+    # this job so that it fails visibly (see the trigger note); only bot PRs skip it.
     if: |
       !cancelled() &&
       (
@@ -82,10 +91,18 @@ jobs:
           echo "::error::The disarm-auto-merge job failed, so auto-merge may still be armed on this unreviewed head. Disarm it with 'gh pr merge <N> --disable-auto', then re-run this workflow."
           exit 1
 
-      # Trusted base ref at the workspace root - this is what Claude runs in.
+      - name: Fail for a fork pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error::A pull request from a fork gets no secrets under pull_request, so it cannot be reviewed automatically. A maintainer reviews it with workflow_dispatch (pr_number) and merges it by hand."
+          exit 1
+
+      # Trusted base ref at the workspace root - this is what Claude runs in. Name the ref
+      # explicitly: under pull_request the default ref is the PR merge commit, not the base.
       - name: Checkout base repository
         uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           fetch-depth: 1
 
       # Untrusted PR head, kept in a subdirectory and exposed read-only via --add-dir.
@@ -96,9 +113,9 @@ jobs:
           path: pr-head
           fetch-depth: 1
           persist-credentials: false
-          # actions/checkout blocks fork checkouts under pull_request_target because
-          # fetching AND EXECUTING fork code in the trusted context is a pwn request.
-          # Nothing here executes it: the head lands in pr-head/ rather than the
+          # actions/checkout blocks fork checkouts in a trusted context (a dispatched
+          # review of a fork PR) because fetching AND EXECUTING fork code there is a
+          # pwn request. Nothing here executes it: the head lands in pr-head/ rather than the
           # workspace root, no build or test step runs against it, and Claude's tools
           # are limited to Read/Glob/Grep plus read-only git and gh. Keep it that way -
           # if a step is ever added that builds, restores or runs anything from
