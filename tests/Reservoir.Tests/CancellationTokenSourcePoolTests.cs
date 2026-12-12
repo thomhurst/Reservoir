@@ -130,6 +130,55 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task SharedUpstreamCancelsBothLinkedSourcesWhenOneCallbackThrows(bool throwOnFirst)
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 2);
+        using var upstream = new CancellationTokenSource();
+        CancellationTokenSource first = pool.RentLinked(upstream.Token);
+        CancellationTokenSource second = pool.RentLinked(upstream.Token);
+
+        using (first)
+        using (second)
+        {
+            await Assert.That(second).IsNotSameReferenceAs(first);
+
+            CancellationTokenSource throwing = throwOnFirst ? first : second;
+            CancellationTokenSource sibling = throwOnFirst ? second : first;
+            var failure = new InvalidOperationException("Cancellation callback failed.");
+            int throwingCalls = 0;
+            int siblingCalls = 0;
+
+            using CancellationTokenRegistration siblingRegistration = sibling.Token.Register(() => siblingCalls++);
+            using CancellationTokenRegistration throwingRegistration = throwing.Token.Register(() =>
+            {
+                throwingCalls++;
+                throw failure;
+            });
+
+            AggregateException? error = await Assert.That(() => upstream.Cancel()).Throws<AggregateException>();
+            AggregateException flattened = error!.Flatten();
+
+            await Assert.That(flattened.InnerExceptions.Count).IsEqualTo(1);
+            await Assert.That(flattened.InnerExceptions[0]).IsSameReferenceAs(failure);
+            await Assert.That(first.IsCancellationRequested).IsTrue();
+            await Assert.That(second.IsCancellationRequested).IsTrue();
+            await Assert.That(throwingCalls).IsEqualTo(1);
+            await Assert.That(siblingCalls).IsEqualTo(1);
+        }
+
+        await Assert.That(() => first.Cancel()).Throws<ObjectDisposedException>();
+        await Assert.That(() => second.Cancel()).Throws<ObjectDisposedException>();
+
+        using CancellationTokenSource replacement = pool.Rent();
+
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+        await Assert.That(replacement).IsNotSameReferenceAs(first);
+        await Assert.That(replacement).IsNotSameReferenceAs(second);
+    }
+
+    [Test]
     public async Task AlreadyCanceledUpstreamProducesCanceledRental()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
