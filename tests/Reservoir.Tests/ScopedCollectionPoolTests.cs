@@ -68,6 +68,8 @@ public class ScopedCollectionPoolTests
     }
 
     [Test]
+    // Keep other tests, including forced GC stress, outside the allocation measurement.
+    [NotInParallel]
     [Arguments(2)]
     [Arguments(32)]
     [Arguments(64)]
@@ -80,14 +82,24 @@ public class ScopedCollectionPoolTests
             RentNested(pool, active, depth);
         }
 
+        int allocatingIterations = 0;
         long before = GC.GetAllocatedBytesForCurrentThread();
+        long previous = before;
         for (int i = 0; i < 100; i++)
         {
             RentNested(pool, active, depth);
+            long current = GC.GetAllocatedBytesForCurrentThread();
+            if (current != previous)
+            {
+                allocatingIterations++;
+            }
+
+            previous = current;
         }
 
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        await Assert.That(allocated).IsEqualTo(0);
+        long allocated = previous - before;
+        await Assert.That(allocated).IsEqualTo(0)
+            .Because($"Warm leases must not allocate. {allocatingIterations} of 100 iterations allocated at depth {depth}.");
         await Assert.That(active.Count).IsEqualTo(0);
     }
 
