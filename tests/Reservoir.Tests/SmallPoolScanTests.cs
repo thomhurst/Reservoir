@@ -30,9 +30,9 @@ public class SmallPoolScanTests
     [Arguments(32)]
     public async Task AnyScanCursorRetainsAndDrainsExactCapacity(int capacity)
     {
-        // The cursor is shared by every small pool, so it can hold a slot of a larger pool,
+        // The cursor is shared by small pools of the same type, so it can hold a slot of a larger pool,
         // a slot of this one, or the unset value; each must still scan every retained slot.
-        int previous = SmallPoolScanCursor.Value;
+        int previous = ObjectPool<Item, Policy>.s_lastSmallRentSlot;
         int destroyed = 0;
         int cursors = 0;
         try
@@ -41,7 +41,7 @@ public class SmallPoolScanTests
             {
                 for (int home = 0; home < capacity; home++)
                 {
-                    SmallPoolScanCursor.Value = value;
+                    ObjectPool<Item, Policy>.s_lastSmallRentSlot = value;
                     destroyed += VerifyHomeSlot(capacity, home);
                 }
 
@@ -50,7 +50,7 @@ public class SmallPoolScanTests
         }
         finally
         {
-            SmallPoolScanCursor.Value = previous;
+            ObjectPool<Item, Policy>.s_lastSmallRentSlot = previous;
         }
 
         await Assert.That(destroyed).IsEqualTo(cursors * capacity * (capacity + 1));
@@ -71,7 +71,7 @@ public class SmallPoolScanTests
         FieldInfo affinity = typeof(ObjectPool<Item, Policy>)
             .GetField("s_threadStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
         object? previousStripe = affinity.GetValue(null);
-        int previousCursor = SmallPoolScanCursor.Value;
+        int previousCursor = ObjectPool<Item, Policy>.s_lastSmallRentSlot;
         var rentCursors = new List<int>();
         var rented = new List<Item>();
         var returned = new List<Item>();
@@ -79,7 +79,7 @@ public class SmallPoolScanTests
         int homeOccupant;
         try
         {
-            SmallPoolScanCursor.Value = 0;
+            ObjectPool<Item, Policy>.s_lastSmallRentSlot = 0;
             for (int round = 0; round < 3; round++)
             {
                 var handedOff = new Item();
@@ -88,7 +88,7 @@ public class SmallPoolScanTests
                 pool.Return(handedOff);
                 affinity.SetValue(null, StripeFor(pool, home));
                 rented.Add(pool.Rent());
-                rentCursors.Add(SmallPoolScanCursor.Value);
+                rentCursors.Add(ObjectPool<Item, Policy>.s_lastSmallRentSlot);
             }
 
             // Displacing a home occupant must leave the remote rent hint intact.
@@ -100,13 +100,13 @@ public class SmallPoolScanTests
             pool.Return(new Item());
             affinity.SetValue(null, StripeFor(pool, home));
             pool.Return(second);
-            returnCursor = SmallPoolScanCursor.Value;
+            returnCursor = ObjectPool<Item, Policy>.s_lastSmallRentSlot;
             homeOccupant = ReferenceEquals(pool.Rent(), second) ? 1 : 0;
         }
         finally
         {
             affinity.SetValue(null, previousStripe);
-            SmallPoolScanCursor.Value = previousCursor;
+            ObjectPool<Item, Policy>.s_lastSmallRentSlot = previousCursor;
         }
 
         int remoteIndex = SlotIndex(remote);

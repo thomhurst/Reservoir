@@ -39,6 +39,11 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     [ThreadStatic]
     private static uint s_threadStripe;
 
+    // Share the affinity field's thread-static storage. Pools of the same closed type
+    // can replace this hint, so RentSlow checks it against the current array length.
+    [ThreadStatic]
+    internal static int s_lastSmallRentSlot;
+
     private static int s_nextThreadStripe;
 
     private readonly ObjectWrapper[] _items;
@@ -217,7 +222,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         ObjectWrapper[] items = _items;
         // Resume at the last successful steal. Returning a displaced object must leave
         // this hint intact so a repeated handoff probes the same remote slot first.
-        int begin = SmallPoolScanCursor.Value;
+        int begin = s_lastSmallRentSlot;
         int stop;
         if (begin >= FirstSlotOffset && begin < items.Length)
         {
@@ -249,7 +254,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot.Element, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = GetIndex(ref data, ref slot);
+                s_lastSmallRentSlot = GetIndex(ref data, ref slot);
                 return item;
             }
         }
@@ -265,7 +270,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot.Element, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = GetIndex(ref data, ref slot);
+                s_lastSmallRentSlot = GetIndex(ref data, ref slot);
                 return item;
             }
         }
@@ -279,7 +284,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = index;
+                s_lastSmallRentSlot = index;
                 return item;
             }
         }
@@ -293,7 +298,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = index;
+                s_lastSmallRentSlot = index;
                 return item;
             }
         }
