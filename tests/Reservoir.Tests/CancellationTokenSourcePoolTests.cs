@@ -513,6 +513,34 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task StaleScopedLeaseCopyCannotDisruptLinkedRental()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        CancellationTokenSourcePool.Lease first = pool.RentScoped(out CancellationTokenSource original);
+        CancellationTokenSourcePool.Lease stale = first;
+        first.Dispose();
+
+        using CancellationTokenSource linked = pool.RentLinked(upstream.Token);
+        int callbacks = 0;
+        using CancellationTokenRegistration registration = linked.Token.Register(() => callbacks++);
+
+        stale.Dispose();
+        using CancellationTokenSource concurrent = pool.Rent();
+
+        await Assert.That(linked).IsSameReferenceAs(original);
+        await Assert.That(concurrent).IsNotSameReferenceAs(linked);
+        await Assert.That(linked.IsCancellationRequested).IsFalse();
+        await Assert.That(callbacks).IsEqualTo(0);
+
+        upstream.Cancel();
+
+        await Assert.That(linked.IsCancellationRequested).IsTrue();
+        await Assert.That(concurrent.IsCancellationRequested).IsFalse();
+        await Assert.That(callbacks).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ClearDisposesScopedSourceAndLeavesPoolUsable()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
