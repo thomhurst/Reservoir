@@ -56,6 +56,93 @@ public class SmallPoolScanTests
         await Assert.That(destroyed).IsEqualTo(cursors * capacity * (capacity + 1));
     }
 
+    [Test]
+    [Arguments(32, 5, 20)]
+    [Arguments(32, 20, 5)]
+    [Arguments(32, 0, 31)]
+    [Arguments(32, 31, 0)]
+    [Arguments(3, 1, 2)]
+    public async Task SlowScansRecordAndResumeFromTheSlotTheyHit(int capacity, int home, int remote)
+    {
+        // Models a sparse handoff: another thread keeps returning to its own home slot while this
+        // thread rents from an empty home. The cursor must name that remote slot, so the next slow
+        // rent probes it first, and a slow return must name the slot it filled.
+        using var pool = new ObjectPool<Item, Policy>(maxCapacity: capacity);
+        FieldInfo affinity = typeof(ObjectPool<Item, Policy>)
+            .GetField("s_threadStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object? previousStripe = affinity.GetValue(null);
+        int previousCursor = SmallPoolScanCursor.Value;
+        var rentCursors = new List<int>();
+        var rented = new List<Item>();
+        var returned = new List<Item>();
+        int returnCursor;
+        int homeOccupant;
+        try
+        {
+            SmallPoolScanCursor.Value = 0;
+            for (int round = 0; round < 3; round++)
+            {
+                var handedOff = new Item();
+                returned.Add(handedOff);
+                affinity.SetValue(null, StripeFor(pool, remote));
+                pool.Return(handedOff);
+                affinity.SetValue(null, StripeFor(pool, home));
+                rented.Add(pool.Rent());
+                rentCursors.Add(SmallPoolScanCursor.Value);
+            }
+
+            // Fill home and the remote slot, then return again at home: the displaced object
+            // fills upward from the cursor, past the occupied remote slot, wrapping at the end.
+            affinity.SetValue(null, StripeFor(pool, home));
+            var first = new Item();
+            var second = new Item();
+            pool.Return(first);
+            affinity.SetValue(null, StripeFor(pool, remote));
+            pool.Return(new Item());
+            affinity.SetValue(null, StripeFor(pool, home));
+            pool.Return(second);
+            returnCursor = SmallPoolScanCursor.Value;
+            homeOccupant = ReferenceEquals(pool.Rent(), second) ? 1 : 0;
+        }
+        finally
+        {
+            affinity.SetValue(null, previousStripe);
+            SmallPoolScanCursor.Value = previousCursor;
+        }
+
+        int remoteIndex = SlotIndex(remote);
+        int filled = (remote + 1) % capacity;
+        if (filled == home)
+        {
+            filled = (filled + 1) % capacity;
+        }
+
+        int expectedReturn = SlotIndex(filled);
+
+        await Assert.That(rented).IsEquivalentTo(returned);
+        await Assert.That(rentCursors).IsEquivalentTo(new[] { remoteIndex, remoteIndex, remoteIndex });
+        await Assert.That(returnCursor).IsEqualTo(expectedReturn);
+        await Assert.That(homeOccupant).IsEqualTo(1);
+    }
+
+    private static int SlotIndex(int slot)
+    {
+        // Mirrors the pool layout: the first slot starts one 8-element stride into the array.
+        return 8 + (slot * 8);
+    }
+
+    private static uint StripeFor(ObjectPool<Item, Policy> pool, int home)
+    {
+        // Ordinal zero would mix to the unassigned marker, so start at one as threads do.
+        uint ordinal = 1;
+        while (pool.GetAffinityIndex(ordinal) != home)
+        {
+            ordinal++;
+        }
+
+        return ObjectPool<Item, Policy>.MixStripe(ordinal);
+    }
+
     private static int VerifyHomeSlot(int capacity, int home)
     {
         using var pool = new ObjectPool<Item, Policy>(maxCapacity: capacity);
