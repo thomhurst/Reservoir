@@ -229,16 +229,9 @@ public sealed class CancellationTokenSourcePool : IDisposable
             }
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void DisposeUpstreamRegistration()
         {
             CancellationTokenRegistration registration = _upstreamRegistration;
-
-            if (registration.Equals(default))
-            {
-                return;
-            }
-
             _upstreamRegistration = default;
             registration.Dispose();
         }
