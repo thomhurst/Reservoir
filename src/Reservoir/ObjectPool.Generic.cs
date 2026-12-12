@@ -148,9 +148,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
             return RentSlow(startIndex);
         }
 
-        // Only the large path takes an address-exposed out local, so the small path's rented
-        // object stays in a register instead of round-tripping through the stack.
-        return largeStore.TryPop(out T? item) ? item! : CreateItem();
+        return largeStore.TryPop() ?? CreateItem();
     }
 
     /// <summary>Rents an object owned by a stack-only lease.</summary>
@@ -380,7 +378,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         StripedObjectStore<T>? largeStore = _largeStore;
         if (largeStore is not null)
         {
-            while (largeStore.TryPop(out T? item))
+            while (largeStore.TryPop() is { } item)
             {
                 DisposeRetained(item, ref firstException);
             }
@@ -558,7 +556,8 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         throw new ObjectDisposedException(typeof(ObjectPool<T, TPolicy>).FullName);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    // Not force-inlined: an empty Destroy still folds away, while a real destruction body stays
+    // out of the hot Rent/Return callers that only reach it on a full or disposed pool.
     private void DisposeItem(T obj)
     {
         _policy.Destroy(obj);

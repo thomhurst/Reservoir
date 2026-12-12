@@ -73,15 +73,13 @@ public class StripedObjectStoreTests
         await Assert.That(store.TryPush(new StoreItem(-1))).IsFalse();
 
         var actual = new HashSet<StoreItem>();
-        while (store.TryPop(out StoreItem? item))
+        while (store.TryPop() is { } item)
         {
-            await Assert.That(item).IsNotNull();
-            actual.Add(item!);
+            actual.Add(item);
         }
 
         await Assert.That(actual).IsEquivalentTo(expected);
-        await Assert.That(store.TryPop(out StoreItem? emptyItem)).IsFalse();
-        await Assert.That(emptyItem).IsNull();
+        await Assert.That(store.TryPop()).IsNull();
     }
 
     [Test]
@@ -104,7 +102,7 @@ public class StripedObjectStoreTests
         {
             for (int shift = 0; shift < round % 7; shift++)
             {
-                if (!store.TryPush(expected[0]) || !store.TryPop(out _))
+                if (!store.TryPush(expected[0]) || store.TryPop() is null)
                 {
                     failures.Add($"Round {round} could not shift the ring offset.");
                 }
@@ -124,9 +122,9 @@ public class StripedObjectStoreTests
             }
 
             var drained = new HashSet<StoreItem>();
-            while (store.TryPop(out StoreItem? item))
+            while (store.TryPop() is { } item)
             {
-                if (!drained.Add(item!))
+                if (!drained.Add(item))
                 {
                     failures.Add($"Round {round} popped item {item!.Id} twice.");
                 }
@@ -188,9 +186,9 @@ public class StripedObjectStoreTests
                 if (store.TryPush(overflow))
                 {
                     failures.Enqueue($"Store accepted an item past Capacity in iteration {iteration}.");
-                    if (store.TryPop(out StoreItem? recovered))
+                    if (store.TryPop() is { } recovered)
                     {
-                        overflow = recovered!;
+                        overflow = recovered;
                     }
                 }
 
@@ -198,10 +196,10 @@ public class StripedObjectStoreTests
                 phase.SignalAndWait(token);
                 ConcurrentTestWorkers.Checkpoint();
                 phase.SignalAndWait(token);
-                if (store.TryPop(out StoreItem? unexpected))
+                if (store.TryPop() is { } unexpected)
                 {
                     failures.Enqueue($"Store retained an extra item after draining in iteration {iteration}.");
-                    overflow = unexpected!;
+                    overflow = unexpected;
                 }
 
                 ConcurrentTestWorkers.Checkpoint();
@@ -212,6 +210,87 @@ public class StripedObjectStoreTests
         await Assert.That(failures).IsEmpty();
         await Assert.That(finalItems.ToHashSet().Count).IsEqualTo(Capacity);
         await Assert.That(finalItems).IsEquivalentTo(initialItems);
+    }
+
+    [Test]
+    public async Task FreeRunningProducersAndConsumersOnOneStripeKeepOwnershipAndCapacity()
+    {
+        // One stripe shared by every worker, with more items than room: producers and consumers
+        // race on the same head and tail without phase barriers, so each end's cached copy of
+        // the other index is routinely stale when it is checked.
+        const int WorkerCount = 4;
+        const int ItemsPerWorker = 6;
+        // The direct slot plus a six-item ring rounded up to eight cells: an overstated head
+        // would let the ring take items past the capacity instead of blocking on a cell.
+        const int Capacity = 7;
+        const int TotalItems = WorkerCount * ItemsPerWorker;
+#if NET8_0
+        const int Iterations = 20_000;
+#else
+        const int Iterations = 100_000;
+#endif
+        var store = new StripedObjectStore<StoreItem>(Capacity, processorLimit: 1);
+        var failures = new ConcurrentQueue<string>();
+        var held = new List<StoreItem>[WorkerCount];
+        for (int worker = 0; worker < WorkerCount; worker++)
+        {
+            held[worker] = Enumerable.Range(worker * ItemsPerWorker, ItemsPerWorker)
+                .Select(static id => new StoreItem(id))
+                .ToList();
+        }
+
+        IEnumerable<Action<CancellationToken>> workers = Enumerable.Range(0, WorkerCount)
+            .Select<int, Action<CancellationToken>>(worker => token =>
+            {
+                List<StoreItem> items = held[worker];
+                for (int iteration = 0; iteration < Iterations; iteration++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (items.Count > 0)
+                    {
+                        StoreItem item = items[^1];
+                        if (Interlocked.Exchange(ref item.InStore, 1) != 0)
+                        {
+                            failures.Enqueue($"Item {item.Id} was pushed while already stored.");
+                        }
+
+                        if (store.TryPush(item))
+                        {
+                            items.RemoveAt(items.Count - 1);
+                        }
+                        else
+                        {
+                            Volatile.Write(ref item.InStore, 0);
+                        }
+                    }
+
+                    // Consumers pop less often than producers push, so the stripe keeps hitting
+                    // full as well as empty.
+                    if ((iteration & 3) != 0 && store.TryPop() is { } popped)
+                    {
+                        if (Interlocked.Exchange(ref popped.InStore, 0) != 1)
+                        {
+                            failures.Enqueue($"Item {popped.Id} was popped without being stored.");
+                        }
+
+                        items.Add(popped);
+                    }
+                }
+            });
+
+        await ConcurrentTestWorkers.RunAsync(workers);
+
+        var drained = new List<StoreItem>();
+        while (store.TryPop() is { } item)
+        {
+            drained.Add(item);
+        }
+
+        List<StoreItem> all = [.. held.SelectMany(static items => items), .. drained];
+        await Assert.That(failures).IsEmpty();
+        await Assert.That(drained.Count).IsLessThanOrEqualTo(Capacity);
+        await Assert.That(all.Select(static item => item.Id).Distinct().Count()).IsEqualTo(TotalItems);
+        await Assert.That(all.Count).IsEqualTo(TotalItems);
     }
 
     private static void RunTransitionStress(
@@ -261,7 +340,7 @@ public class StripedObjectStoreTests
             for (int i = 0; i < heldItems.Length; i++)
             {
                 StoreItem? item;
-                while (!store.TryPop(out item))
+                while ((item = store.TryPop()) is null)
                 {
                     ConcurrentTestWorkers.Checkpoint();
                     token.ThrowIfCancellationRequested();

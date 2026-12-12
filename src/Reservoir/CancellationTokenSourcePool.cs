@@ -210,6 +210,8 @@ public sealed class CancellationTokenSourcePool : IDisposable
 #endif
         }
 
+        // Cold: reached only when a full or disposed pool rejects a source.
+        [MethodImpl(MethodImplOptions.NoInlining)]
         internal void DisposePermanently()
         {
             DisposeUpstreamRegistration();
