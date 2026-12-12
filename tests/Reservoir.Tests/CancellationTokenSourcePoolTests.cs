@@ -195,6 +195,50 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task OutstandingLinkedRentalStillReceivesCancellationAfterClearOrDispose(bool disposePool)
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        CancellationTokenSource source = pool.RentLinked(upstream.Token);
+
+        using (source)
+        {
+            if (disposePool)
+            {
+                pool.Dispose();
+            }
+            else
+            {
+                pool.Clear();
+            }
+
+            await Assert.That(source.IsCancellationRequested).IsFalse();
+
+            int callbackCount = 0;
+            using CancellationTokenRegistration registration = source.Token.Register(() => callbackCount++);
+
+            upstream.Cancel();
+
+            await Assert.That(source.IsCancellationRequested).IsTrue();
+            await Assert.That(callbackCount).IsEqualTo(1);
+        }
+
+        if (disposePool)
+        {
+            await Assert.That(() => pool.Rent()).Throws<ObjectDisposedException>();
+        }
+        else
+        {
+            using CancellationTokenSource replacement = pool.Rent();
+
+            await Assert.That(replacement).IsNotSameReferenceAs(source);
+            await Assert.That(replacement.IsCancellationRequested).IsFalse();
+        }
+    }
+
+    [Test]
     public async Task OutstandingLinkedRentalIsDisposedWhenPoolIsClosed()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
