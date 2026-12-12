@@ -456,6 +456,46 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task ScopedReturnRacingDisposeNeverRetainsSource()
+    {
+        const int Iterations = 2_000;
+        var pools = new CancellationTokenSourcePool[Iterations];
+        var sources = new CancellationTokenSource[Iterations];
+        for (int i = 0; i < Iterations; i++)
+        {
+            pools[i] = new CancellationTokenSourcePool(maxCapacity: 1);
+        }
+
+        using var barrier = new Barrier(2);
+        await ConcurrentTestWorkers.RunAsync(
+        [
+            token =>
+            {
+                for (int i = 0; i < Iterations; i++)
+                {
+                    using CancellationTokenSourcePool.Lease lease = pools[i].RentScoped(out sources[i]);
+                    barrier.SignalAndWait(token);
+                }
+            },
+            token =>
+            {
+                for (int i = 0; i < Iterations; i++)
+                {
+                    barrier.SignalAndWait(token);
+                    pools[i].Dispose();
+                }
+            }
+        ], timeout: TimeSpan.FromSeconds(20));
+
+        for (int i = 0; i < Iterations; i++)
+        {
+            // Whichever side wins, a source returned to a closing pool must be permanently disposed.
+            CancellationTokenSource source = sources[i];
+            await Assert.That(() => source.Cancel()).Throws<ObjectDisposedException>();
+        }
+    }
+
+    [Test]
     public async Task ClearDisposesRetainedSourceAndLeavesPoolUsable()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
