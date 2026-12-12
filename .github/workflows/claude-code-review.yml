@@ -122,6 +122,10 @@ jobs:
           # pr-head/, this opt-in must be removed.
           allow-unsafe-pr-checkout: true
 
+      - name: Record review start
+        id: review-start
+        run: echo "since=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+
       - name: Run Claude Code Review
         id: claude-review
         uses: anthropics/claude-code-action@v1
@@ -170,3 +174,22 @@ jobs:
             For a draft PR (check with `gh pr view --json isDraft`), perform the review directly using the instructions above; do not invoke /code-review:code-review, whose eligibility check skips drafts. For a ready PR, use the code review skill: /code-review:code-review ${{ github.repository }}/pull/${{ github.event.pull_request.number || inputs.pr_number }}, overriding its previous-review skip so every new head receives a review.
           claude_args: |
             --add-dir pr-head --allowedTools "Read,Glob,Grep,Bash(.github/scripts/pr-review-comment.sh:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
+
+      # Only Claude posts PR conversation comments as github-actions[bot]. Check creation
+      # time too, since the API's "since" filter also returns edits to older comments.
+      - name: Verify Claude posted a review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          SINCE: ${{ steps.review-start.outputs.since }}
+        run: |
+          ids=$(gh api --paginate "repos/{owner}/{repo}/issues/$PR_NUMBER/comments?per_page=100&since=${SINCE:?}" \
+            --jq ".[] | select(
+              .user.login == \"github-actions[bot]\" and
+              .created_at >= \"$SINCE\" and
+              (.body | test(\"[^[:space:]]\"))
+            ) | .id")
+          if [[ -z "$ids" ]]; then
+            echo "::error::Claude finished without posting a review on PR #$PR_NUMBER. Re-run the review before merging."
+            exit 1
+          fi
