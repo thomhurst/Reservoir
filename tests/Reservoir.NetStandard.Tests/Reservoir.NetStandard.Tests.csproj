@@ -23,5 +23,6 @@
 
   <ItemGroup>
     <Compile Include="..\Reservoir.Tests\*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="..\..\benchmarks\Reservoir.Benchmarks\SmallPoolAffinity.cs" Link="Benchmarks\SmallPoolAffinity.cs" />
   </ItemGroup>
 </Project>
