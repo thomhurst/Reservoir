@@ -591,8 +591,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         throw new ObjectDisposedException(typeof(ObjectPool<T, TPolicy>).FullName);
     }
 
-    // Not force-inlined: an empty Destroy still folds away, while a real destruction body stays
-    // out of the hot Rent/Return callers that only reach it on a full or disposed pool.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void DisposeItem(T obj)
     {
         _policy.Destroy(obj);
