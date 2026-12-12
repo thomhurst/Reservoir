@@ -437,6 +437,69 @@ public class CollectionPoolTests
     }
 
     [Test]
+    [Arguments("dictionary")]
+    [Arguments("hash-set")]
+    [Arguments("stack")]
+    [Arguments("queue")]
+    public async Task InstancesOneOverCapacityLimitAreDiscarded(string poolType)
+    {
+        // Each limit is one below the capacity the collection reaches after EnsureCapacity(8), so
+        // the retained-capacity check must read the real backing capacity to reject it.
+        object returned;
+        object rented;
+        int count;
+
+        switch (poolType)
+        {
+            case "dictionary":
+                var dictionaryPool = new DictionaryPool<int, int>(new Dictionary<int, int>().EnsureCapacity(8) - 1, 1);
+                Dictionary<int, int> dictionary = dictionaryPool.Rent();
+                dictionary.EnsureCapacity(8);
+                dictionary.Add(1, 1);
+                dictionaryPool.Return(dictionary);
+                returned = dictionary;
+                count = dictionary.Count;
+                rented = dictionaryPool.Rent();
+                break;
+            case "hash-set":
+                var setPool = new HashSetPool<int>(new HashSet<int>().EnsureCapacity(8) - 1, 1);
+                HashSet<int> set = setPool.Rent();
+                set.EnsureCapacity(8);
+                set.Add(1);
+                setPool.Return(set);
+                returned = set;
+                count = set.Count;
+                rented = setPool.Rent();
+                break;
+            case "stack":
+                var stackPool = new StackPool<int>(new Stack<int>().EnsureCapacity(8) - 1, 1);
+                Stack<int> stack = stackPool.Rent();
+                stack.EnsureCapacity(8);
+                stack.Push(1);
+                stackPool.Return(stack);
+                returned = stack;
+                count = stack.Count;
+                rented = stackPool.Rent();
+                break;
+            case "queue":
+                var queuePool = new QueuePool<int>(new Queue<int>().EnsureCapacity(8) - 1, 1);
+                Queue<int> queue = queuePool.Rent();
+                queue.EnsureCapacity(8);
+                queue.Enqueue(1);
+                queuePool.Return(queue);
+                returned = queue;
+                count = queue.Count;
+                rented = queuePool.Rent();
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(poolType));
+        }
+
+        await Assert.That(rented).IsNotSameReferenceAs(returned);
+        await Assert.That(count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ReturningNullThrows()
     {
         await Assert.That(() => new ListPool<int>().Return(null!)).Throws<ArgumentNullException>();
