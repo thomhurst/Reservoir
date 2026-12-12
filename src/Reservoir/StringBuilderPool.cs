@@ -139,8 +139,7 @@ public sealed class StringBuilderPool
                 return false;
             }
 
-#if NET8_0_OR_GREATER
-            // Clear always calls the Length setter out of line; skip it for builders that are already empty.
+#if NET8_0
             if (obj.Length != 0)
             {
                 obj.Length = 0;
