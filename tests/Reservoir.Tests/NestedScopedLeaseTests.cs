@@ -155,21 +155,6 @@ public class NestedScopedLeaseTests
     }
 
     [Test]
-    public async Task TryAcquireReadsOwnedStateWithoutChangingIt()
-    {
-        var state = new PaddedScopedPoolLeaseState();
-        bool acquired = state.TryAcquire(out long token);
-        bool reacquired = state.TryAcquire(out long rejected);
-        bool stillOwned = !state.IsAvailable;
-        bool released = state.TryRelease(token);
-
-        await Assert.That(acquired && stillOwned && released).IsTrue();
-        await Assert.That(reacquired).IsFalse();
-        await Assert.That(rejected).IsEqualTo(0);
-        await Assert.That(token).IsEqualTo(1);
-    }
-
-    [Test]
     [Arguments(2)]
     [Arguments(32)]
     public async Task WarmMixedTypeLeasesShareStatesWithoutAllocatingOrCrossingOwnership(int depth)

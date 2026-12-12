@@ -65,12 +65,16 @@ internal static class ScopedPoolLeaseStateCache
     internal static ScopedPoolLeaseState Acquire(out long token)
     {
         ScopedPoolLeaseState state = s_state ?? Initialize();
-        if (!state.TryAcquire(out token))
+        // Keep one unconditional acquire after the branch. Folding the availability check and
+        // the increment into one read gives the version two definitions at the merge, so the
+        // JIT can no longer fold the lease's ownership check and stops cloning the caller's
+        // using finally; ObjectPoolBenchmarks.ScopedRentReturn measured 12-19% slower.
+        if (!state.IsAvailable)
         {
             state = FindAvailable(state);
-            token = state.AcquireAvailable();
         }
 
+        token = state.AcquireAvailable();
         return state;
     }
 
@@ -147,23 +151,6 @@ internal class ScopedPoolLeaseState : CacheLinePadded
     }
 
     internal bool IsAvailable => (_version & 1) == 0;
-
-    // Reads the version once: an available state has an even version, so the acquired token
-    // is odd. Selection and acquisition run synchronously on the owning thread.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal bool TryAcquire(out long token)
-    {
-        long next = _version + 1;
-        if ((next & 1) == 0)
-        {
-            token = 0;
-            return false;
-        }
-
-        _version = next;
-        token = next;
-        return true;
-    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long AcquireAvailable()
