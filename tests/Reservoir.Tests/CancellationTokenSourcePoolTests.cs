@@ -56,6 +56,32 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task LinkedTimeoutDiscardsRentalAndLeavesUpstreamActive()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        CancellationTokenSource linked = pool.RentLinked(upstream.Token);
+
+        linked.CancelAfter(TimeSpan.Zero);
+        await WaitForCancellation(linked.Token);
+
+        await Assert.That(linked.IsCancellationRequested).IsTrue();
+        await Assert.That(upstream.IsCancellationRequested).IsFalse();
+
+        linked.Dispose();
+        await Assert.That(() => linked.Cancel()).Throws<ObjectDisposedException>();
+
+        using CancellationTokenSource replacement = pool.Rent();
+        await Assert.That(replacement).IsNotSameReferenceAs(linked);
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+
+        upstream.Cancel();
+
+        await Assert.That(upstream.IsCancellationRequested).IsTrue();
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+    }
+
+    [Test]
     public async Task UpstreamCancellationCancelsLinkedRental()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
