@@ -361,6 +361,19 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ReturnWithoutResetWithLifecycle(T obj)
+    {
+        if (Volatile.Read(ref _isDisposed) != 0)
+        {
+            DisposeItem(obj);
+            return;
+        }
+
+        ReturnWithoutReset(obj);
+        ClearIfDisposed();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void Destroy(T obj)
     {
         DisposeItem(obj);
@@ -554,7 +567,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void ClearIfDisposed()
+    private void ClearIfDisposed()
     {
         if (Volatile.Read(ref _isDisposed) != 0)
         {

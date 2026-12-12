@@ -139,10 +139,7 @@ public sealed class CancellationTokenSourcePool : IDisposable
 
         if (TryReset(source))
         {
-            // The disposal check above already ran; ClearIfDisposed drains a source stored
-            // concurrently with Dispose, so no second pre-store check is needed.
-            _pool.ReturnWithoutReset(source);
-            _pool.ClearIfDisposed();
+            _pool.ReturnWithoutResetWithLifecycle(source);
         }
     }
 
