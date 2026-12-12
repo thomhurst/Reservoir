@@ -216,8 +216,7 @@ public class StripedObjectStoreTests
     public async Task FreeRunningProducersAndConsumersOnOneStripeKeepOwnershipAndCapacity()
     {
         // One stripe shared by every worker, with more items than room: producers and consumers
-        // race on the same head and tail without phase barriers, so each end's cached copy of
-        // the other index is routinely stale when it is checked.
+        // race on the same head and tail without phase barriers.
         const int WorkerCount = 4;
         const int ItemsPerWorker = 6;
         // The direct slot plus a six-item ring rounded up to eight cells: an overstated head
