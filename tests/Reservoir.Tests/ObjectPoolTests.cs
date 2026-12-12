@@ -124,6 +124,18 @@ public class ObjectPoolTests
     }
 
     [Test]
+    public async Task PolicyAndFactoryConstructorsUseDefaultCapacityAsync()
+    {
+        using var policyPool = new ObjectPool<PooledItem>(new CountingPolicy());
+        using var factoryPool = new ObjectPool<PooledItem>(() => new PooledItem(1));
+        int expected = ObjectPool<PooledItem>.DefaultMaximumRetained;
+
+        await Assert.That(expected).IsEqualTo(ObjectPool<PooledItem, CountingPolicy>.DefaultMaximumRetained);
+        await Assert.That(policyPool.MaximumRetained).IsEqualTo(expected);
+        await Assert.That(factoryPool.MaximumRetained).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task DefaultCapacityFollowsProcessorSizingRule()
     {
         int expected = Math.Max(32, 2 * Environment.ProcessorCount);
