@@ -14,9 +14,12 @@
 #
 # Only the newest run of each check (same workflowName and name) is classified, as GitHub's
 # ruleset does: a cancelled run that a later run of the same check superseded no longer
-# denies. Order is by startedAt; a run that has not started yet was created after every run
-# that has, so it counts as newest. When the newest runs tie, all of them are kept, so an
-# ambiguous order fails closed. Status contexts are already one entry per context.
+# denies. Order is by startedAt; a run that is not completed and has not started yet was
+# created after every run that has, so it counts as newest. A completed run without a start
+# time cannot be ordered, so every run of its check is kept. When the newest runs tie, all of
+# them are kept too, so an ambiguous order fails closed. Two distinct jobs that share a name
+# inside one workflow are treated as runs of one check, as the ruleset does. Status contexts
+# are already one entry per context.
 function Select-NewestCheckRun {
     [CmdletBinding()]
     param([AllowNull()][object[]]$Checks)
@@ -24,6 +27,7 @@ function Select-NewestCheckRun {
     $unstarted = [datetimeoffset]::MaxValue
     $runs = [System.Collections.Generic.List[object]]::new()
     $newestByKey = @{}
+    $unorderedKeys = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($c in @($Checks)) {
         if (-not ($c.PSObject.Properties['status'] -and $null -ne $c.status -and $c.PSObject.Properties['name'])) {
             # Status contexts and unrecognized entries pass through unchanged.
@@ -31,7 +35,7 @@ function Select-NewestCheckRun {
             continue
         }
 
-        $started = $unstarted
+        $started = $null
         if ($c.PSObject.Properties['startedAt'] -and $null -ne $c.startedAt) {
             # ConvertFrom-Json turns ISO 8601 strings into DateTime; queued runs report year 1.
             $text = if ($c.startedAt -is [datetime]) { $c.startedAt.ToUniversalTime().ToString('o') } else { [string]$c.startedAt }
@@ -44,15 +48,25 @@ function Select-NewestCheckRun {
 
         $workflow = if ($c.PSObject.Properties['workflowName']) { [string]$c.workflowName } else { '' }
         $key = "$workflow`n$($c.name)"
+        if ($null -eq $started) {
+            if ($c.status -eq 'COMPLETED') {
+                # A finished run without a start time is not known to be newest.
+                [void]$unorderedKeys.Add($key)
+            }
+            else {
+                $started = $unstarted
+            }
+        }
+
         $runs.Add([pscustomobject]@{ Key = $key; Started = $started; Check = $c })
-        if (-not $newestByKey.ContainsKey($key) -or $started -gt $newestByKey[$key]) {
+        if ($null -ne $started -and (-not $newestByKey.ContainsKey($key) -or $started -gt $newestByKey[$key])) {
             $newestByKey[$key] = $started
         }
     }
 
     # Keep the input order so problem messages stay stable.
     foreach ($run in $runs) {
-        if ($null -eq $run.Key -or $run.Started -eq $newestByKey[$run.Key]) {
+        if ($null -eq $run.Key -or $unorderedKeys.Contains($run.Key) -or $run.Started -eq $newestByKey[$run.Key]) {
             $run.Check
         }
     }

@@ -125,6 +125,24 @@ $cases = @(
         Problems = @('claude-review: conclusion=CANCELLED')
     },
     @{
+        Name = 'arm keeps a later failure beside a completed run without a start time'
+        Checks = @((New-TimedCheckRun 'claude-review' 'SUCCESS' $null), (New-TimedCheckRun 'claude-review' 'FAILURE' '2026-12-12T12:58:16Z'))
+        ForAutoMerge = $true
+        Problems = @('claude-review: conclusion=FAILURE')
+    },
+    @{
+        Name = 'arm keeps a later failure beside a completed run with a year-1 start time'
+        Checks = @((New-TimedCheckRun 'build' 'FAILURE' '2026-12-12T12:00:00Z' -Workflow 'CI/CD'), (New-TimedCheckRun 'build' 'SKIPPED' '0001-01-01T00:00:00Z' -Workflow 'CI/CD'), $review)
+        ForAutoMerge = $true
+        Problems = @('build: conclusion=FAILURE')
+    },
+    @{
+        Name = 'merge keeps both unstarted runs of one check'
+        Checks = @((New-TimedCheckRun 'build' $null $null 'QUEUED' -Workflow 'CI/CD'), (New-TimedCheckRun 'build' $null '0001-01-01T00:00:00Z' 'WAITING' -Workflow 'CI/CD'), (New-TimedCheckRun 'build' 'SUCCESS' '2026-12-12T12:00:00Z' -Workflow 'CI/CD'))
+        ForAutoMerge = $false
+        Problems = @('build: status=QUEUED', 'build: status=WAITING', 'CI Passed: required check has not succeeded')
+    },
+    @{
         Name = 'arm judges same-named checks from different workflows separately'
         Checks = @($review, (New-TimedCheckRun 'build' 'FAILURE' '2026-12-12T12:00:00Z' -Workflow 'Docs'), (New-TimedCheckRun 'build' 'SUCCESS' '2026-12-12T13:00:00Z' -Workflow 'CI/CD'))
         ForAutoMerge = $true
