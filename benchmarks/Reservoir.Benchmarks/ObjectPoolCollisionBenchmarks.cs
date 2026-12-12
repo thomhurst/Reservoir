@@ -53,7 +53,7 @@ public class ObjectPoolCollisionBenchmarks
         {
             if (!initialized[worker])
             {
-                affinity.SetValue(null, CollidingAffinity ? 1 : worker + 1);
+                affinity.SetValue(null, (uint)(CollidingAffinity ? 1 : worker + 1));
                 initialized[worker] = true;
             }
 

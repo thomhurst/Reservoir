@@ -257,21 +257,35 @@ public class ObjectPoolTests
     public async Task WarmRentAndReturnAllocatesNothing(int capacity)
     {
         const int Iterations = 10_000;
+        const int MaxAttempts = 3;
         var pool = new ObjectPool<PooledItem, CountingPolicy>(maxCapacity: capacity);
         PooledItem warm = pool.Rent();
         pool.Return(warm);
 
+        // One-time runtime work, such as on-stack replacement or a tier-up, can land in any
+        // measured loop and count a few bytes on this thread. A warm-path allocation repeats
+        // on every attempt, so a single clean attempt proves the warm path allocates nothing.
+        long allocated = MeasureWarmRentAndReturnAllocations(pool, Iterations);
+
+        for (int attempt = 1; attempt < MaxAttempts && allocated != 0; attempt++)
+        {
+            allocated = MeasureWarmRentAndReturnAllocations(pool, Iterations);
+        }
+
+        await Assert.That(allocated).IsEqualTo(0);
+    }
+
+    private static long MeasureWarmRentAndReturnAllocations(ObjectPool<PooledItem, CountingPolicy> pool, int iterations)
+    {
         long before = GC.GetAllocatedBytesForCurrentThread();
 
-        for (int i = 0; i < Iterations; i++)
+        for (int i = 0; i < iterations; i++)
         {
             PooledItem item = pool.Rent();
             pool.Return(item);
         }
 
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-        await Assert.That(allocated).IsEqualTo(0);
+        return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
     [Test]
