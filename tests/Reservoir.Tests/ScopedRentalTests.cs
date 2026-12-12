@@ -5,6 +5,303 @@ namespace Reservoir.Tests;
 public class ScopedRentalTests
 {
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DefaultStaticPolicyLeaseRejectsValueAndPreservesLiveRental(bool disposeFirst)
+    {
+        using var pool = new ObjectPool<Item, Policy>(maxCapacity: 1);
+        PooledLease<Item, Policy> live = pool.RentScoped(out Item rented);
+        PooledLease<Item, Policy> empty = default;
+
+        if (disposeFirst)
+        {
+            empty.Dispose();
+            empty.Dispose();
+        }
+
+        bool threw = false;
+
+        try
+        {
+            _ = empty.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            threw = true;
+        }
+
+        bool stillOwned = ReferenceEquals(live.Value, rented);
+        live.Dispose();
+
+        await Assert.That(threw).IsTrue();
+        await Assert.That(stillOwned).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DefaultRuntimePolicyLeaseRejectsValueAndPreservesLiveRental(bool disposeFirst)
+    {
+        using var pool = new ObjectPool<Item>(new Policy(), maxCapacity: 1);
+        PooledLease<Item> live = pool.RentScoped(out Item rented);
+        PooledLease<Item> empty = default;
+
+        if (disposeFirst)
+        {
+            empty.Dispose();
+            empty.Dispose();
+        }
+
+        bool threw = false;
+
+        try
+        {
+            _ = empty.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            threw = true;
+        }
+
+        bool stillOwned = ReferenceEquals(live.Value, rented);
+        live.Dispose();
+
+        await Assert.That(threw).IsTrue();
+        await Assert.That(stillOwned).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DefaultListLeaseRejectsValueAndPreservesLiveRental(bool disposeFirst)
+    {
+        var pool = new ListPool<int>();
+        ListPool<int>.Lease live = pool.RentScoped(out List<int> rented);
+        ListPool<int>.Lease empty = default;
+
+        if (disposeFirst)
+        {
+            empty.Dispose();
+            empty.Dispose();
+        }
+
+        bool threw = false;
+
+        try
+        {
+            _ = empty.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            threw = true;
+        }
+
+        bool stillOwned = ReferenceEquals(live.Value, rented);
+        live.Dispose();
+
+        await Assert.That(threw).IsTrue();
+        await Assert.That(stillOwned).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DefaultDictionaryLeaseRejectsValueAndPreservesLiveRental(bool disposeFirst)
+    {
+        var pool = new DictionaryPool<int, int>();
+        DictionaryPool<int, int>.Lease live = pool.RentScoped(out Dictionary<int, int> rented);
+        DictionaryPool<int, int>.Lease empty = default;
+
+        if (disposeFirst)
+        {
+            empty.Dispose();
+            empty.Dispose();
+        }
+
+        bool threw = false;
+
+        try
+        {
+            _ = empty.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            threw = true;
+        }
+
+        bool stillOwned = ReferenceEquals(live.Value, rented);
+        live.Dispose();
+
+        await Assert.That(threw).IsTrue();
+        await Assert.That(stillOwned).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DefaultHashSetLeaseRejectsValueAndPreservesLiveRental(bool disposeFirst)
+    {
+        var pool = new HashSetPool<int>();
+        HashSetPool<int>.Lease live = pool.RentScoped(out HashSet<int> rented);
+        HashSetPool<int>.Lease empty = default;
+
+        if (disposeFirst)
+        {
+            empty.Dispose();
+            empty.Dispose();
+        }
+
+        bool threw = false;
+
+        try
+        {
+            _ = empty.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            threw = true;
+        }
+
+        bool stillOwned = ReferenceEquals(live.Value, rented);
+        live.Dispose();
+
+        await Assert.That(threw).IsTrue();
+        await Assert.That(stillOwned).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DefaultQueueLeaseRejectsValueAndPreservesLiveRental(bool disposeFirst)
+    {
+        var pool = new QueuePool<int>();
+        QueuePool<int>.Lease live = pool.RentScoped(out Queue<int> rented);
+        QueuePool<int>.Lease empty = default;
+
+        if (disposeFirst)
+        {
+            empty.Dispose();
+            empty.Dispose();
+        }
+
+        bool threw = false;
+
+        try
+        {
+            _ = empty.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            threw = true;
+        }
+
+        bool stillOwned = ReferenceEquals(live.Value, rented);
+        live.Dispose();
+
+        await Assert.That(threw).IsTrue();
+        await Assert.That(stillOwned).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DefaultStackLeaseRejectsValueAndPreservesLiveRental(bool disposeFirst)
+    {
+        var pool = new StackPool<int>();
+        StackPool<int>.Lease live = pool.RentScoped(out Stack<int> rented);
+        StackPool<int>.Lease empty = default;
+
+        if (disposeFirst)
+        {
+            empty.Dispose();
+            empty.Dispose();
+        }
+
+        bool threw = false;
+
+        try
+        {
+            _ = empty.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            threw = true;
+        }
+
+        bool stillOwned = ReferenceEquals(live.Value, rented);
+        live.Dispose();
+
+        await Assert.That(threw).IsTrue();
+        await Assert.That(stillOwned).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DefaultStringBuilderLeaseRejectsValueAndPreservesLiveRental(bool disposeFirst)
+    {
+        var pool = new StringBuilderPool();
+        StringBuilderPool.Lease live = pool.RentScoped(out System.Text.StringBuilder rented);
+        StringBuilderPool.Lease empty = default;
+
+        if (disposeFirst)
+        {
+            empty.Dispose();
+            empty.Dispose();
+        }
+
+        bool threw = false;
+
+        try
+        {
+            _ = empty.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            threw = true;
+        }
+
+        bool stillOwned = ReferenceEquals(live.Value, rented);
+        live.Dispose();
+
+        await Assert.That(threw).IsTrue();
+        await Assert.That(stillOwned).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DefaultCancellationTokenSourceLeaseRejectsValueAndPreservesLiveRental(bool disposeFirst)
+    {
+        using var pool = new CancellationTokenSourcePool();
+        CancellationTokenSourcePool.Lease live = pool.RentScoped(out CancellationTokenSource rented);
+        CancellationTokenSourcePool.Lease empty = default;
+
+        if (disposeFirst)
+        {
+            empty.Dispose();
+            empty.Dispose();
+        }
+
+        bool threw = false;
+
+        try
+        {
+            _ = empty.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            threw = true;
+        }
+
+        bool stillOwned = ReferenceEquals(live.Value, rented);
+        live.Dispose();
+
+        await Assert.That(threw).IsTrue();
+        await Assert.That(stillOwned).IsTrue();
+    }
+
+    [Test]
     public async Task ClearPreservesIndependentLeaseOwners()
     {
         using var pool = new ObjectPool<Item, Policy>(maxCapacity: 2);
@@ -64,8 +361,7 @@ public class ScopedRentalTests
         }
 
         second.Dispose();
-        PooledLease<Item, Policy> empty = default;
-        empty.Dispose();
+
         await Assert.That(secondValue).IsSameReferenceAs(item);
         await Assert.That(resetBeforeSecondReturn).IsEqualTo(1);
         await Assert.That(staleValueThrows).IsTrue();
@@ -85,8 +381,7 @@ public class ScopedRentalTests
         int resetBeforeSecondReturn = item.ResetCount;
         second.Dispose();
         pool.Clear();
-        PooledLease<Item> empty = default;
-        empty.Dispose();
+
         await Assert.That(secondValue).IsSameReferenceAs(item);
         await Assert.That(resetBeforeSecondReturn).IsEqualTo(1);
         await Assert.That(item.DestroyCount).IsEqualTo(1);
