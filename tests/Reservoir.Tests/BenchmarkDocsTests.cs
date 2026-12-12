@@ -1,9 +1,18 @@
 using System.Diagnostics;
+using TUnit.Core.Interfaces;
 
 namespace Reservoir.Tests;
 
+// Each case starts pwsh. Unbounded, their simultaneous cold starts starved the deadline-bound
+// concurrency tests on the 4-vCPU Windows runner (#249), so cap them instead of serialising.
+[ParallelLimiter<BenchmarkDocsTests.PwshLimit>]
 public class BenchmarkDocsTests
 {
+    public sealed class PwshLimit : IParallelLimit
+    {
+        public int Limit => 2;
+    }
+
     [Test]
     [Arguments(null)]
     [Arguments(".NET 8.0")]
