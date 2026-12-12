@@ -522,19 +522,19 @@ public class CancellationTokenSourcePoolTests
         using var upstream = new CancellationTokenSource();
         CancellationTokenSource outstanding = pool.RentLinked(upstream.Token);
         CancellationTokenSource retained = pool.Rent();
-        CancellationTokenSource scopedRetained;
+        CancellationTokenSourcePool.Lease lease = pool.RentScoped(out CancellationTokenSource scopedRetained);
+        bool sourcesAreDistinct = !ReferenceEquals(retained, scopedRetained);
         _ = retained.Token.WaitHandle;
-        retained.Dispose();
-        {
-            using CancellationTokenSourcePool.Lease lease = pool.RentScoped(out scopedRetained);
-            _ = scopedRetained.Token.WaitHandle;
-        }
+        _ = scopedRetained.Token.WaitHandle;
 
+        retained.Dispose();
+        lease.Dispose();
         pool.Dispose();
         outstanding.Dispose();
         CancellationTokenSource replacement = pool.Rent();
         upstream.Cancel();
 
+        await Assert.That(sourcesAreDistinct).IsTrue();
         await Assert.That(() => retained.Cancel()).Throws<ObjectDisposedException>();
         await Assert.That(() => scopedRetained.Cancel()).Throws<ObjectDisposedException>();
         await Assert.That(replacement).IsNotSameReferenceAs(retained);
