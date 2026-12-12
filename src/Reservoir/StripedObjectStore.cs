@@ -2,14 +2,12 @@
 
 using System;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace Reservoir;
 
 /// <summary>Dense bounded storage for large pools, striped to spread atomic contention.</summary>
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 internal sealed class StripedObjectStore<T>
     where T : class

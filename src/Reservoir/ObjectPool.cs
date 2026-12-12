@@ -2,7 +2,6 @@
 
 using System;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 #if NET10_0_OR_GREATER
 using System.Runtime.CompilerServices;
 #endif
@@ -19,7 +18,6 @@ namespace Reservoir;
 /// compile-time-known struct policy should use <see cref="ObjectPool{T,TPolicy}"/> instead.
 /// </remarks>
 /// <typeparam name="T">The reference type stored by the pool.</typeparam>
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 public sealed class ObjectPool<T> : IDisposable
     where T : class

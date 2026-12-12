@@ -1,0 +1,21 @@
+{
+  "$schema": "https://mutato.dev/schema/v1/config.json",
+  "projects": [
+    "src/Reservoir/Reservoir.csproj"
+  ],
+  "test-projects": [
+    "tests/Reservoir.Tests/Reservoir.Tests.csproj"
+  ],
+
+  // CI runs the suites in Release: allocation and timing assertions hold only there.
+  "configuration": "Release",
+
+  // BenchmarkDocsTests start processes and write to disk to check the docs; they cover no library code.
+  "exclude-test-classes": ["*BenchmarkDocsTests*"],
+
+  // ReadyToRun code boxes struct pool policies until tier-1 recompiles it, which fails the
+  // zero-allocation tests at baseline. Keep the suite on the JIT, as dotnet test runs it.
+  "precompile": false,
+
+  "json-report": ".mutato/reports/mutation-report.json"
+}

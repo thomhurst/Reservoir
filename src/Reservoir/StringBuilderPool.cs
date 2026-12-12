@@ -2,13 +2,11 @@
 
 using System;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace Reservoir;
 
 /// <summary>Provides pools of reusable <see cref="StringBuilder"/> instances.</summary>
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 public sealed class StringBuilderPool
 {

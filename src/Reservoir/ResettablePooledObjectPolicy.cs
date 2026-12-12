@@ -2,13 +2,11 @@
 
 using System;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 
 namespace Reservoir;
 
 /// <summary>Creates and resets poolable objects through <see cref="IResettable"/>.</summary>
 /// <typeparam name="T">The resettable reference type stored by the pool.</typeparam>
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 public readonly struct ResettablePooledObjectPolicy<T> : IPooledObjectPolicy<T>
     where T : class, IResettable, new()

@@ -19,7 +19,6 @@ namespace Reservoir;
 /// register an upstream token with a pooled source; they do not pool sources created by
 /// <see cref="CancellationTokenSource.CreateLinkedTokenSource(CancellationToken[])"/>.
 /// </remarks>
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 public sealed class CancellationTokenSourcePool : IDisposable
 {

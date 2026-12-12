@@ -371,4 +371,90 @@ public class CollectionPoolTests
         await Assert.That(() => new ListPool<int>(-1)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => new StringBuilderPool(16, 0)).Throws<ArgumentOutOfRangeException>();
     }
+
+    [Test]
+    [Arguments("list")]
+    [Arguments("dictionary")]
+    [Arguments("hash-set")]
+    [Arguments("stack")]
+    [Arguments("queue")]
+    public async Task InstancesAtCapacityLimitAreRetained(string poolType)
+    {
+        // Each limit is the capacity the collection reaches after EnsureCapacity(8), so the
+        // returned instance sits exactly on the limit, which is still within it.
+        object returned;
+        object rented;
+
+        switch (poolType)
+        {
+            case "list":
+                var probeList = new List<int>();
+                probeList.EnsureCapacity(8);
+                var listPool = new ListPool<int>(probeList.Capacity, 1);
+                List<int> list = listPool.Rent();
+                list.EnsureCapacity(8);
+                listPool.Return(list);
+                returned = list;
+                rented = listPool.Rent();
+                break;
+            case "dictionary":
+                var dictionaryPool = new DictionaryPool<int, int>(new Dictionary<int, int>().EnsureCapacity(8), 1);
+                Dictionary<int, int> dictionary = dictionaryPool.Rent();
+                dictionary.EnsureCapacity(8);
+                dictionaryPool.Return(dictionary);
+                returned = dictionary;
+                rented = dictionaryPool.Rent();
+                break;
+            case "hash-set":
+                var setPool = new HashSetPool<int>(new HashSet<int>().EnsureCapacity(8), 1);
+                HashSet<int> set = setPool.Rent();
+                set.EnsureCapacity(8);
+                setPool.Return(set);
+                returned = set;
+                rented = setPool.Rent();
+                break;
+            case "stack":
+                var stackPool = new StackPool<int>(new Stack<int>().EnsureCapacity(8), 1);
+                Stack<int> stack = stackPool.Rent();
+                stack.EnsureCapacity(8);
+                stackPool.Return(stack);
+                returned = stack;
+                rented = stackPool.Rent();
+                break;
+            case "queue":
+                var queuePool = new QueuePool<int>(new Queue<int>().EnsureCapacity(8), 1);
+                Queue<int> queue = queuePool.Rent();
+                queue.EnsureCapacity(8);
+                queuePool.Return(queue);
+                returned = queue;
+                rented = queuePool.Rent();
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(poolType));
+        }
+
+        await Assert.That(rented).IsSameReferenceAs(returned);
+    }
+
+    [Test]
+    public async Task ReturningNullThrows()
+    {
+        await Assert.That(() => new ListPool<int>().Return(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => new DictionaryPool<int, int>().Return(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => new HashSetPool<int>().Return(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => new StackPool<int>().Return(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => new QueuePool<int>().Return(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => new StringBuilderPool().Return(null!)).Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task MaximumRetainedReportsConfiguredCapacity()
+    {
+        await Assert.That(new ListPool<int>(16, 3).MaximumRetained).IsEqualTo(3);
+        await Assert.That(new DictionaryPool<int, int>(16, 3).MaximumRetained).IsEqualTo(3);
+        await Assert.That(new HashSetPool<int>(16, 3).MaximumRetained).IsEqualTo(3);
+        await Assert.That(new StackPool<int>(16, 3).MaximumRetained).IsEqualTo(3);
+        await Assert.That(new QueuePool<int>(16, 3).MaximumRetained).IsEqualTo(3);
+        await Assert.That(new StringBuilderPool(16, 3).MaximumRetained).IsEqualTo(3);
+    }
 }

@@ -12,7 +12,6 @@ namespace Reservoir;
 /// </summary>
 /// <typeparam name="T">The reference type stored by the pool.</typeparam>
 /// <typeparam name="TPolicy">The policy used to create, reset, and destroy objects.</typeparam>
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 public ref struct PooledLease<T, TPolicy>
     where T : class
@@ -46,7 +45,6 @@ public ref struct PooledLease<T, TPolicy>
 /// Owns an object rented from an <see cref="ObjectPool{T}"/> and returns it on disposal.
 /// </summary>
 /// <typeparam name="T">The reference type stored by the pool.</typeparam>
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 public ref struct PooledLease<T>
     where T : class
@@ -75,7 +73,6 @@ public ref struct PooledLease<T>
     }
 }
 
-[ExcludeFromCodeCoverage]
 [DebuggerNonUserCode]
 internal static class PooledLeaseThrowHelper
 {

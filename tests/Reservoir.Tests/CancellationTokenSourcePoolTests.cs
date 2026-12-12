@@ -327,6 +327,36 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task CanceledScopedSourceIsDiscarded()
+    {
+        var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        CancellationTokenSource canceled;
+
+        {
+            using CancellationTokenSourcePool.Lease lease = pool.RentScoped(out canceled);
+            canceled.Cancel();
+        }
+
+        bool sourceWasReused;
+        bool replacementIsCanceled;
+        {
+            using CancellationTokenSourcePool.Lease lease = pool.RentScoped();
+            sourceWasReused = ReferenceEquals(lease.Value, canceled);
+            replacementIsCanceled = lease.Value.IsCancellationRequested;
+        }
+
+        await Assert.That(sourceWasReused).IsFalse();
+        await Assert.That(replacementIsCanceled).IsFalse();
+        await Assert.That(() => canceled.Cancel()).Throws<ObjectDisposedException>();
+    }
+
+    [Test]
+    public async Task MaximumRetainedReportsConfiguredCapacity()
+    {
+        await Assert.That(new CancellationTokenSourcePool(maxCapacity: 3).MaximumRetained).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task StaleScopedLeaseCopyCannotReturnLaterRental()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 2);
