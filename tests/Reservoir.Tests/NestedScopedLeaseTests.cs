@@ -157,7 +157,7 @@ public class NestedScopedLeaseTests
     [Test]
     [Arguments(2)]
     [Arguments(32)]
-    public async Task WarmMixedTypeLeasesShareStatesWithoutAllocatingOrCrossingOwnership(int depth)
+    public async Task WarmMixedTypeLeasesRunWithoutAllocatingOrCrossingOwnership(int depth)
     {
         using var markers = new ObjectPool<Marker, Policy>(maxCapacity: 64);
         using var others = new ObjectPool<OtherMarker, OtherPolicy>(maxCapacity: 64);

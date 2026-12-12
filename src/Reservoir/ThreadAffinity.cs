@@ -32,11 +32,6 @@ internal static class ThreadAffinity
     [ThreadStatic]
     private static int s_ordinal;
 
-    // One-based index of the last successful remote stripe. Only cache affinity, never items or
-    // store references; a store of any size can read this hint, so readers bound-check it.
-    [ThreadStatic]
-    private static int s_lastRentStripe;
-
     private static int s_nextOrdinal;
 
     /// <summary>Gets the current thread's mixed stripe, which is never zero.</summary>
@@ -68,21 +63,6 @@ internal static class ThreadAffinity
             }
 
             return unchecked((uint)(ordinal - 1));
-        }
-    }
-
-    /// <summary>Gets or sets the one-based index of the thread's last remote stripe hit.</summary>
-    internal static int LastRentStripe
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get
-        {
-            return s_lastRentStripe;
-        }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        set
-        {
-            s_lastRentStripe = value;
         }
     }
 

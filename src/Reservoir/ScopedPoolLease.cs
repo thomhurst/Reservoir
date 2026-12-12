@@ -16,7 +16,7 @@ internal ref struct ScopedPoolLease<T>
 
     internal ScopedPoolLease(T value)
     {
-        _state = ScopedPoolLeaseStateCache.Acquire(out _token);
+        _state = ScopedPoolLeaseStateCache<T>.Acquire(out _token);
         _value = value;
     }
 
@@ -51,12 +51,9 @@ internal ref struct ScopedPoolLease<T>
     }
 }
 
-// The state carries no pooled value, so one thread-static chain serves every T. A non-generic
-// thread static compiles to a flat thread-local load, where a generic one needs a
-// per-instantiation lookup on every scoped rent. Nested scopes of different types share the
-// chain through FindAvailable exactly like nested scopes of one type.
 [DebuggerNonUserCode]
-internal static class ScopedPoolLeaseStateCache
+internal static class ScopedPoolLeaseStateCache<T>
+    where T : class
 {
     [ThreadStatic]
     private static ScopedPoolLeaseState? s_state;
@@ -65,13 +62,9 @@ internal static class ScopedPoolLeaseStateCache
     internal static ScopedPoolLeaseState Acquire(out long token)
     {
         ScopedPoolLeaseState state = s_state ?? Initialize();
-        // Keep one unconditional acquire after the branch. Folding the availability check and
-        // the increment into one read gives the version two definitions at the merge, so the
-        // JIT can no longer fold the lease's ownership check and stops cloning the caller's
-        // using finally; ObjectPoolBenchmarks.ScopedRentReturn measured 12-19% slower.
         if (!state.IsAvailable)
         {
-            state = FindAvailable(state);
+            state = ScopedPoolLeaseStateCache.FindAvailable(state);
         }
 
         token = state.AcquireAvailable();
@@ -86,7 +79,11 @@ internal static class ScopedPoolLeaseStateCache
         s_state = state;
         return state;
     }
+}
 
+[DebuggerNonUserCode]
+internal static class ScopedPoolLeaseStateCache
+{
     // Keep the caller's ownership token out of this helper so the JIT can promote lease
     // fields to registers even when the deeper lookup cannot be inlined.
     [MethodImpl(MethodImplOptions.NoInlining)]

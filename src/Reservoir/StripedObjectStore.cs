@@ -15,6 +15,11 @@ internal sealed class StripedObjectStore<T>
     private const int MaximumStripeCount = 32;
     private const int MinimumSlotsPerStripe = 8;
 
+    // One-based index of the last successful remote stripe. Only cache affinity, never items or
+    // store references; another store of the same T can reuse this hint with a different size.
+    [ThreadStatic]
+    private static int s_lastRentStripe;
+
     private readonly Stripe[] _stripes;
     private readonly int _stripeMask;
     private readonly ulong _stripeModulusMultiplier;
@@ -57,7 +62,7 @@ internal sealed class StripedObjectStore<T>
     {
         // A completion thread often returns to the same remote stripe repeatedly. Try that
         // location before scanning, while keeping same-thread reuse on the home stripe.
-        int hint = ThreadAffinity.LastRentStripe - 1;
+        int hint = s_lastRentStripe - 1;
         if ((uint)hint < (uint)_stripes.Length && hint != start && TryPopAt(hint, out item))
         {
             return true;
@@ -73,7 +78,7 @@ internal sealed class StripedObjectStore<T>
 
             if (TryPopAt(index, out item))
             {
-                ThreadAffinity.LastRentStripe = index + 1;
+                s_lastRentStripe = index + 1;
                 return true;
             }
         }

@@ -36,8 +36,7 @@ public class NestedScopedPoolBenchmarks
         return RentLists(Depth);
     }
 
-    // Alternates two pooled types at each level, so nested scopes of different types share the
-    // thread's scoped lease states.
+    // Alternates two pooled types to exercise shared stripe affinity across nested scopes.
     [Benchmark]
     public int MixedScopes()
     {
