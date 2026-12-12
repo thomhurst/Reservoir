@@ -172,7 +172,7 @@ internal sealed class StripedObjectStore<T>
         SpinWait spinner = default;
         while (true)
         {
-            ref Cell cell = ref GetCell(cells, (int)position, mask);
+            ref Cell cell = ref GetCell(cells, (int)position & mask);
             long difference = Volatile.Read(ref cell.Sequence) - (position + 1);
             if (difference == 0)
             {
@@ -207,36 +207,47 @@ internal sealed class StripedObjectStore<T>
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryPush(Stripe stripe, T item)
+    {
+        // Reject a full stripe before loading the cell array or setting up the retry loop.
+        long position = Volatile.Read(ref stripe.Tail);
+        return HasRoom(stripe, position) && TryPushWithRoom(stripe, item, position);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool HasRoom(Stripe stripe, long position)
+    {
+        int capacity = stripe.Capacity;
+        if (IntPtr.Size == 8 && position - Volatile.Read(ref stripe.CachedHead) < capacity)
+        {
+            return true;
+        }
+
+        // The ring rounds up to a power of two. Check the exact capacity against the live
+        // head before rejecting a return, even when the cached head suggests a full ring.
+        long head = Volatile.Read(ref stripe.Head);
+        if (position - head >= capacity)
+        {
+            return false;
+        }
+
+        if (IntPtr.Size == 8)
+        {
+            Volatile.Write(ref stripe.CachedHead, head);
+        }
+
+        return true;
+    }
+
+    private static bool TryPushWithRoom(Stripe stripe, T item, long position)
     {
         Cell[] cells = stripe.Cells;
         int mask = stripe.Mask;
-        int capacity = stripe.Capacity;
-        long position = Volatile.Read(ref stripe.Tail);
         SpinWait spinner = default;
-        while (true)
+        do
         {
-            // The ring rounds up to a power of two; a head read after the tail can only
-            // overstate occupancy, so the exact capacity is never exceeded.
-            if (IntPtr.Size == 8)
-            {
-                if (position - Volatile.Read(ref stripe.CachedHead) >= capacity)
-                {
-                    long head = Volatile.Read(ref stripe.Head);
-                    if (position - head >= capacity)
-                    {
-                        return false;
-                    }
-
-                    Volatile.Write(ref stripe.CachedHead, head);
-                }
-            }
-            else if (position - Volatile.Read(ref stripe.Head) >= capacity)
-            {
-                return false;
-            }
-
-            ref Cell cell = ref GetCell(cells, (int)position, mask);
+            ref Cell cell = ref GetCell(cells, (int)position & mask);
             long difference = Volatile.Read(ref cell.Sequence) - position;
             if (difference == 0)
             {
@@ -262,16 +273,16 @@ internal sealed class StripedObjectStore<T>
                 position = Volatile.Read(ref stripe.Tail);
             }
         }
+        while (HasRoom(stripe, position));
+
+        return false;
     }
 
-    // Five is coprime to every power-of-two ring length, so each logical position still
-    // maps to a unique cell per lap. A five-cell step spreads consecutive claims across
-    // cache lines without padding the array. Mask after multiplication to stay in bounds.
+    // The index is already masked to the ring length, so the bounds check is redundant and
+    // skipping it keeps the array length (on the header line) out of the loop.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ref Cell GetCell(Cell[] cells, int position, int mask)
+    private static ref Cell GetCell(Cell[] cells, int index)
     {
-        int index = unchecked(position * 5) & mask;
-
 #if NET5_0_OR_GREATER
         return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(cells), index);
 #else
@@ -344,7 +355,7 @@ internal sealed class StripedObjectStore<T>
             Mask = length - 1;
             for (int i = 0; i < Cells.Length; i++)
             {
-                GetCell(Cells, i, Mask).Sequence = i;
+                Cells[i].Sequence = i;
             }
         }
     }
