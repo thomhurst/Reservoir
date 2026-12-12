@@ -7,7 +7,7 @@ retention. It ships as a small runtime library with public, library-friendly typ
 generic policies.
 
 [![NuGet](https://img.shields.io/nuget/v/Reservoir.svg)](https://www.nuget.org/packages/Reservoir)
-[![CI/CD](https://github.com/thomhurst/Reservoir/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/thomhurst/Reservoir/actions/workflows/ci-cd.yml)
+[![CI/CD](https://github.com/thomhurst/Reservoir/actions/workflows/ci-cd.yml/badge.svg?event=release)](https://github.com/thomhurst/Reservoir/actions/workflows/ci-cd.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-54e1b6.svg)](LICENSE)
 
 ```shell

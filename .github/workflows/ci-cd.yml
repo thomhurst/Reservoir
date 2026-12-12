@@ -1,8 +1,8 @@
 name: CI/CD
 
 on:
-  push:
-    branches: [main]
+  # No push trigger: pull requests are tested before they merge, and a published release runs every
+  # gate again on its tag. Use workflow_dispatch to test main on demand.
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 # A newer event on the same PR, including `converted_to_draft`, cancels the PR's in-progress
-# run. Push, release and dispatch runs get unique groups, so they never cancel each other.
+# run. Release and dispatch runs get unique groups, so they never cancel each other.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
