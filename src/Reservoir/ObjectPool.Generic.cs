@@ -133,8 +133,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
             return rented;
         }
 
-        DisposeItem(rented);
-        return ThrowDisposed();
+        return DestroyAfterDisposedRent(rented);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -188,6 +187,13 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
             return value;
         }
 
+        return DestroyAfterDisposedRent(value);
+    }
+
+    // Keep policy destruction off the inlined rent path when disposal races with a rent.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private T DestroyAfterDisposedRent(T value)
+    {
         DisposeItem(value);
         return ThrowDisposed();
     }
@@ -195,13 +201,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void ReturnScoped(T value)
     {
-        if (Volatile.Read(ref _isDisposed) != 0)
-        {
-            DisposeItem(value);
-            return;
-        }
-
-        if (!TryResetItem(value))
+        if (Volatile.Read(ref _isDisposed) != 0 || !TryResetItem(value))
         {
             DisposeItem(value);
             return;
@@ -322,13 +322,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         }
 #endif
 
-        if (Volatile.Read(ref _isDisposed) != 0)
-        {
-            DisposeItem(obj);
-            return;
-        }
-
-        if (!TryResetItem(obj))
+        if (Volatile.Read(ref _isDisposed) != 0 || !TryResetItem(obj))
         {
             DisposeItem(obj);
             return;
