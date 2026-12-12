@@ -95,6 +95,60 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task RootCancellationCancelsAndDiscardsBothChainedRentals()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 2);
+        using var root = new CancellationTokenSource();
+        CancellationTokenSource parent = pool.RentLinked(root.Token);
+        CancellationTokenSource child = pool.RentLinked(parent.Token);
+
+        using (parent)
+        using (child)
+        {
+            await Assert.That(child).IsNotSameReferenceAs(parent);
+            await Assert.That(parent.IsCancellationRequested).IsFalse();
+            await Assert.That(child.IsCancellationRequested).IsFalse();
+
+            int childCallbacks = 0;
+            using CancellationTokenRegistration registration = child.Token.Register(() => childCallbacks++);
+
+            root.Cancel();
+
+            await Assert.That(parent.IsCancellationRequested).IsTrue();
+            await Assert.That(child.IsCancellationRequested).IsTrue();
+            await Assert.That(childCallbacks).IsEqualTo(1);
+        }
+
+        using CancellationTokenSource first = pool.Rent();
+        using CancellationTokenSource second = pool.Rent();
+
+        await Assert.That(first).IsNotSameReferenceAs(parent);
+        await Assert.That(first).IsNotSameReferenceAs(child);
+        await Assert.That(second).IsNotSameReferenceAs(parent);
+        await Assert.That(second).IsNotSameReferenceAs(child);
+    }
+
+    [Test]
+    public async Task RootCancellationSkipsChildReusedWithoutLinkWhileParentIsActive()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 2);
+        using var root = new CancellationTokenSource();
+        using CancellationTokenSource parent = pool.RentLinked(root.Token);
+        CancellationTokenSource child = pool.RentLinked(parent.Token);
+
+        child.Dispose();
+        using CancellationTokenSource replacement = pool.Rent();
+
+        await Assert.That(replacement).IsSameReferenceAs(child);
+        await Assert.That(parent.IsCancellationRequested).IsFalse();
+
+        root.Cancel();
+
+        await Assert.That(parent.IsCancellationRequested).IsTrue();
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task ReturningOneLinkedSourceKeepsTheOtherSubscribedToSharedUpstream(bool returnFirst)
