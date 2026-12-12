@@ -247,11 +247,14 @@ public class ObjectPoolTests
             // for a complete rent/return, and disposing then ends the test with zero resets.
             // The pool is still usable here and workers cannot exit before Stopping is set,
             // so at least one return — and its reset — must eventually land.
+            // Yield to renters if the first reset is slow on an oversubscribed runner.
+            var spinner = new SpinWait();
+
             while (Volatile.Read(ref state.ResetCount) == 0)
             {
                 ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
-                Thread.SpinWait(64);
+                spinner.SpinOnce();
             }
 
             pool.Dispose();
