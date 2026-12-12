@@ -129,6 +129,7 @@ public sealed class CancellationTokenSourcePool : IDisposable
         return ThrowDisposed();
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ReturnScoped(PooledCancellationTokenSource source)
     {
         if (Volatile.Read(ref _isDisposed) != 0)
