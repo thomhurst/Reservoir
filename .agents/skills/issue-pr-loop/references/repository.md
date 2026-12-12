@@ -1,6 +1,6 @@
 # Reservoir
 
-Run before/after Release benchmarks through [Benchmark comparison](../../../../.github/workflows/benchmark-compare.yml) on GitHub Actions `ubuntu-latest`, with baseline and candidate sequentially in the same job on the same runner. Record both commit SHAs and link the run and artifacts. Local measurements are diagnostic only. This repository no longer requires the local Redis `performance` lock for benchmarks or local validation; retain PR/issue ownership locks.
+Run before/after Release benchmarks locally when the machine passes the [idle check](#local-benchmarks). Otherwise run them through [Benchmark comparison](../../../../.github/workflows/benchmark-compare.yml) on GitHub Actions `ubuntu-latest`, with baseline and candidate sequentially in the same job on the same runner, and link the run and artifacts. Record both commit SHAs either way. Local measurements that fail the idle check are diagnostic only. This repository no longer requires the local Redis `performance` lock for benchmarks or local validation; retain PR/issue ownership locks.
 
 Read [AGENTS.md](../../../../AGENTS.md) for validation and performance acceptance. Preserve zero-allocation warm Rent/Return paths and ownership/concurrency contracts; performance changes require repeatable before/after evidence. Use the project files and workflows for current framework/test coverage and the website build.
 
@@ -20,6 +20,40 @@ The mechanics the loop defers to:
 Lock owner variable: `RESERVOIR_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`).
 
 Use commentary while active.
+
+## Local benchmarks
+
+A local benchmark counts as acceptance evidence only when no other agent is working on the machine for the whole run. Other agents' builds, tests, and containers compete for CPU and cache and distort the numbers.
+
+Before the run, confirm all of these:
+
+1. No other agent holds a work lock in any repository on this machine. Scan every running lock Redis; the only keys allowed are your own locks:
+
+   ```powershell
+   foreach ($c in docker ps --format '{{.Names}}' | Where-Object { $_ -like '*-agent-locks-redis' }) {
+       "== $c"; docker exec $c redis-cli --scan --pattern '*agent-lock:*'
+   }
+   ```
+
+2. The machine is idle. Average total CPU stays below 5% over 30 seconds, measured while you run nothing yourself:
+
+   ```powershell
+   (Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 30).CounterSamples.CookedValue | Measure-Object -Average
+   ```
+
+   Do not count processes to decide this: one desktop app starts several `claude`, `codex`, `node`, and `dotnet` processes. Do not stop other agents' processes or containers to pass the check.
+
+If either check fails, or you cannot run it, use the GitHub Actions workflow instead.
+
+Run the A/B like this:
+
+- Build baseline and candidate in two worktrees under `$worktreeRoot`, and launch BenchmarkDotNet from inside each worktree's benchmark project folder. A stray `Reservoir.Benchmarks.csproj` copy elsewhere under the repository makes BenchmarkDotNet fail with "Found more than one matching project file".
+- Use identical filters, job, and runtime for both. Use the default job; `--job short` is too noisy for an A/B on this library.
+- On a hybrid CPU, pin to performance cores with `--affinity`, for example `--affinity 65535` for the 8 performance cores of an i7-12700K. Unpinned runs land on performance and efficiency cores in turn and give bimodal results.
+- Run baseline then candidate back to back, then run the baseline again. When the two baseline runs differ by more than the change you are measuring, the machine was not quiet: repeat or fall back to GitHub Actions.
+- Repeat the lock check after the run. When another agent started during the run, discard the results.
+
+Put the BenchmarkDotNet reports in the evidence folder (see [Agent output locations](#agent-output-locations)). In the PR, paste the result tables, state the CPU, OS, and runtime, give both commit SHAs, and say that the idle checks passed before and after the run.
 
 ## Scheduling
 
