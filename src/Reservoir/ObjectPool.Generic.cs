@@ -623,11 +623,9 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     private ref T? GetHotSlot(int index)
     {
 #if NET5_0_OR_GREATER
-        // Add the constant first-slot offset separately from the scaled, zero-extended index so
-        // the JIT folds it into the address displacement instead of computing it on every call.
         return ref Unsafe.Add(
-            ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_items), FirstSlotOffset),
-            (nint)(uint)index * CacheLineSlotStride).Element;
+            ref MemoryMarshal.GetArrayDataReference(_items),
+            FirstSlotOffset + index * CacheLineSlotStride).Element;
 #else
         return ref GetSlot(index);
 #endif
