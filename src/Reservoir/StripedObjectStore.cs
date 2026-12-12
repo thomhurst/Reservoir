@@ -172,7 +172,7 @@ internal sealed class StripedObjectStore<T>
         SpinWait spinner = default;
         while (true)
         {
-            ref Cell cell = ref GetCell(cells, (int)position & mask);
+            ref Cell cell = ref GetCell(cells, (int)position, mask);
             long difference = Volatile.Read(ref cell.Sequence) - (position + 1);
             if (difference == 0)
             {
@@ -236,7 +236,7 @@ internal sealed class StripedObjectStore<T>
                 return false;
             }
 
-            ref Cell cell = ref GetCell(cells, (int)position & mask);
+            ref Cell cell = ref GetCell(cells, (int)position, mask);
             long difference = Volatile.Read(ref cell.Sequence) - position;
             if (difference == 0)
             {
@@ -264,11 +264,14 @@ internal sealed class StripedObjectStore<T>
         }
     }
 
-    // The index is already masked to the ring length, so the bounds check is redundant and
-    // skipping it keeps the array length (on the header line) out of the loop.
+    // Five is coprime to every power-of-two ring length, so each logical position still
+    // maps to a unique cell per lap. A five-cell step spreads consecutive claims across
+    // cache lines without padding the array. Mask after multiplication to stay in bounds.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ref Cell GetCell(Cell[] cells, int index)
+    private static ref Cell GetCell(Cell[] cells, int position, int mask)
     {
+        int index = unchecked(position * 5) & mask;
+
 #if NET5_0_OR_GREATER
         return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(cells), index);
 #else
@@ -341,7 +344,7 @@ internal sealed class StripedObjectStore<T>
             Mask = length - 1;
             for (int i = 0; i < Cells.Length; i++)
             {
-                Cells[i].Sequence = i;
+                GetCell(Cells, i, Mask).Sequence = i;
             }
         }
     }
