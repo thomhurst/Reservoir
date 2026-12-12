@@ -218,9 +218,21 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         // SmallPoolScanCursor holds the physical index of this thread's last slow-path hit. Slow
         // returns fill upward from it and slow rents drain downward from it, so a burst that rents
         // or returns many objects in a row probes O(1) slots instead of rescanning from home.
-        int begin = GetScanCursor(items, startIndex, -CacheLineSlotStride);
-        // Scan downward in two contiguous ranges, from the cursor to the first slot and then
-        // from the last slot back to the cursor, so wrap arithmetic stays off empty slots.
+        int begin = SmallPoolScanCursor.Value;
+        int stop;
+        if (begin >= FirstSlotOffset && begin < items.Length)
+        {
+            stop = begin;
+        }
+        else
+        {
+            // With no cursor for this pool, skip home: the fast path already tried it.
+            stop = FirstSlotOffset + startIndex * CacheLineSlotStride;
+            begin = stop - CacheLineSlotStride;
+        }
+
+        // Scan downward in two contiguous ranges, from begin to the first slot and then from
+        // the last slot down to stop, so wrap arithmetic stays off empty slots.
         for (int index = begin; index >= FirstSlotOffset; index -= CacheLineSlotStride)
         {
             ref T? slot = ref items[index].Element;
@@ -235,7 +247,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
             }
         }
 
-        for (int index = items.Length - CacheLineSlotStride; index > begin; index -= CacheLineSlotStride)
+        for (int index = items.Length - CacheLineSlotStride; index > stop; index -= CacheLineSlotStride)
         {
             ref T? slot = ref items[index].Element;
             T? item = Volatile.Read(ref slot);
@@ -471,7 +483,21 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     private void ReturnSlow(T returned, T displaced, int startIndex)
     {
         ObjectWrapper[] items = _items;
-        int begin = GetScanCursor(items, startIndex, CacheLineSlotStride);
+        int begin = SmallPoolScanCursor.Value;
+        int stop;
+        if (begin >= FirstSlotOffset && begin < items.Length)
+        {
+            stop = begin;
+        }
+        else
+        {
+            // With no cursor, scan exactly as before the cursor existed: from home's neighbor,
+            // wrapping to the slot before home. Threads that only return into a full pool never
+            // write the cursor, so they keep that probe order.
+            stop = FirstSlotOffset + startIndex * CacheLineSlotStride;
+            begin = stop + CacheLineSlotStride;
+        }
+
         // Scan upward in two contiguous ranges, mirroring RentSlow.
         for (int index = begin; index < items.Length; index += CacheLineSlotStride)
         {
@@ -485,7 +511,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
             }
         }
 
-        for (int index = FirstSlotOffset; index < begin; index += CacheLineSlotStride)
+        for (int index = FirstSlotOffset; index < stop; index += CacheLineSlotStride)
         {
             ref T? slot = ref items[index].Element;
             if (Volatile.Read(ref slot) is null
@@ -530,25 +556,6 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         uint mixedStripe = MixStripe(ordinal);
         s_threadStripe = mixedStripe;
         return mixedStripe;
-    }
-
-    // Starts a slow scan at the cursor when it names a slot of this pool. Otherwise it starts at
-    // the home slot's neighbor in the scan direction, since the fast path already tried home.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int GetScanCursor(ObjectWrapper[] items, int startIndex, int step)
-    {
-        int cursor = SmallPoolScanCursor.Value;
-        if (cursor >= FirstSlotOffset && cursor < items.Length)
-        {
-            return cursor;
-        }
-
-        cursor = FirstSlotOffset + startIndex * CacheLineSlotStride + step;
-        return cursor < FirstSlotOffset
-            ? items.Length - CacheLineSlotStride
-            : cursor < items.Length
-                ? cursor
-                : FirstSlotOffset;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
