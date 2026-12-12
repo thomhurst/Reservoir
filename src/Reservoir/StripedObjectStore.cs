@@ -3,6 +3,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace Reservoir;
@@ -130,11 +131,32 @@ internal sealed class StripedObjectStore<T>
 
     // Each stripe is a bounded MPMC ring (Vyukov): a per-cell sequence number tells a claimant
     // whether the cell is ready, so a pop or push owns its cell after a single head or tail CAS.
+    //
+    // Poppers own the head line and pushers own the tail line. Each end keeps a cached copy of
+    // the opposite index on its own line, so it reads the other end's line only when the cached
+    // copy says the ring may be empty (for a pop) or full (for a push). Every cached value is an
+    // earlier read of an index that never decreases, so it can only understate the items
+    // available to a pop or the room available to a push: a stale copy costs a refresh, never an
+    // extra item. 32-bit runtimes can tear a 64-bit field, so they read the opposite index.
     private static bool TryPop(Stripe stripe, out T? item)
     {
         long position = Volatile.Read(ref stripe.Head);
-        // An empty stripe answers from its head/tail line alone, without touching a cell.
-        if (Volatile.Read(ref stripe.Tail) == position)
+        if (IntPtr.Size == 8)
+        {
+            if (position - Volatile.Read(ref stripe.CachedTail) >= 0)
+            {
+                // An empty stripe answers from its index lines alone, without touching a cell.
+                long tail = Volatile.Read(ref stripe.Tail);
+                if (tail == position)
+                {
+                    item = null;
+                    return false;
+                }
+
+                Volatile.Write(ref stripe.CachedTail, tail);
+            }
+        }
+        else if (Volatile.Read(ref stripe.Tail) == position)
         {
             item = null;
             return false;
@@ -146,10 +168,11 @@ internal sealed class StripedObjectStore<T>
     private static bool TryPopNonEmpty(Stripe stripe, long position, out T? item)
     {
         Cell[] cells = stripe.Cells;
+        int mask = stripe.Mask;
         SpinWait spinner = default;
         while (true)
         {
-            ref Cell cell = ref cells[(int)position & stripe.Mask];
+            ref Cell cell = ref GetCell(cells, (int)position & mask);
             long difference = Volatile.Read(ref cell.Sequence) - (position + 1);
             if (difference == 0)
             {
@@ -159,7 +182,7 @@ internal sealed class StripedObjectStore<T>
                     // Winning the head CAS owns this cell until its sequence is republished.
                     item = cell.Item;
                     cell.Item = null;
-                    Volatile.Write(ref cell.Sequence, position + cells.Length);
+                    Volatile.Write(ref cell.Sequence, position + mask + 1);
                     return item is not null;
                 }
 
@@ -187,18 +210,33 @@ internal sealed class StripedObjectStore<T>
     private static bool TryPush(Stripe stripe, T item)
     {
         Cell[] cells = stripe.Cells;
+        int mask = stripe.Mask;
+        int capacity = stripe.Capacity;
         long position = Volatile.Read(ref stripe.Tail);
         SpinWait spinner = default;
         while (true)
         {
-            // The ring rounds up to a power of two; the head read after the tail can only
+            // The ring rounds up to a power of two; a head read after the tail can only
             // overstate occupancy, so the exact capacity is never exceeded.
-            if (position - Volatile.Read(ref stripe.Head) >= stripe.Capacity)
+            if (IntPtr.Size == 8)
+            {
+                if (position - Volatile.Read(ref stripe.CachedHead) >= capacity)
+                {
+                    long head = Volatile.Read(ref stripe.Head);
+                    if (position - head >= capacity)
+                    {
+                        return false;
+                    }
+
+                    Volatile.Write(ref stripe.CachedHead, head);
+                }
+            }
+            else if (position - Volatile.Read(ref stripe.Head) >= capacity)
             {
                 return false;
             }
 
-            ref Cell cell = ref cells[(int)position & stripe.Mask];
+            ref Cell cell = ref GetCell(cells, (int)position & mask);
             long difference = Volatile.Read(ref cell.Sequence) - position;
             if (difference == 0)
             {
@@ -224,6 +262,18 @@ internal sealed class StripedObjectStore<T>
                 position = Volatile.Read(ref stripe.Tail);
             }
         }
+    }
+
+    // The index is already masked to the ring length, so the bounds check is redundant and
+    // skipping it keeps the array length (on the header line) out of the loop.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ref Cell GetCell(Cell[] cells, int index)
+    {
+#if NET5_0_OR_GREATER
+        return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(cells), index);
+#else
+        return ref cells[index];
+#endif
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -262,18 +312,22 @@ internal sealed class StripedObjectStore<T>
         return (uint)(((((multiplier * value) >> 32) + 1) * divisor) >> 32);
     }
 
-    // A stripe is the unit of contention, so its hot fields get their own cache lines through the
-    // base-class leading pad and the allocated subclass's trailing pad; see CacheLinePadded.
-    private class Stripe : CacheLinePadded
+    // A stripe is the unit of contention. The base-class leading pad and the allocated subclass's
+    // trailing pad keep neighbouring objects off its lines (see CacheLinePadded), and each level
+    // below ends with a full cache-line pad so that no two groups share a line: the read-only
+    // ring description, the direct slot, the consumer (head) end, and the producer (tail) end.
+    // Every level is a separate class because auto layout places a class's references before its
+    // value-type fields, so a pad declared in the same class could not separate two references.
+    private abstract class StripeRing : CacheLinePadded
     {
         internal readonly Cell[] Cells;
         internal readonly int Mask;
         internal readonly int Capacity;
-        internal long Head;
-        internal long Tail;
-        internal T? FastItem;
+#pragma warning disable CS0169 // The field is only there to occupy space.
+        private readonly CacheLinePad _ringPad;
+#pragma warning restore CS0169
 
-        internal Stripe(int capacity)
+        protected StripeRing(int capacity)
         {
             // The directly exchanged item replaces one ring cell in the exact capacity.
             Capacity = capacity - 1;
@@ -289,6 +343,44 @@ internal sealed class StripedObjectStore<T>
             {
                 Cells[i].Sequence = i;
             }
+        }
+    }
+
+    private abstract class StripeFastItem : StripeRing
+    {
+        internal T? FastItem;
+#pragma warning disable CS0169 // The field is only there to occupy space.
+        private readonly CacheLinePad _fastItemPad;
+#pragma warning restore CS0169
+
+        protected StripeFastItem(int capacity)
+            : base(capacity)
+        {
+        }
+    }
+
+    private abstract class StripeHead : StripeFastItem
+    {
+        internal long Head;
+        internal long CachedTail;
+#pragma warning disable CS0169 // The field is only there to occupy space.
+        private readonly CacheLinePad _headPad;
+#pragma warning restore CS0169
+
+        protected StripeHead(int capacity)
+            : base(capacity)
+        {
+        }
+    }
+
+    private abstract class Stripe : StripeHead
+    {
+        internal long Tail;
+        internal long CachedHead;
+
+        protected Stripe(int capacity)
+            : base(capacity)
+        {
         }
     }
 
