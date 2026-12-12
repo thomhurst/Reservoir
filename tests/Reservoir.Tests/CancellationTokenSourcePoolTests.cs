@@ -326,6 +326,18 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task DisposedPoolRejectsLinkedRentals()
+    {
+        var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+
+        pool.Dispose();
+
+        await Assert.That(() => pool.RentLinked(upstream.Token)).Throws<ObjectDisposedException>();
+        await Assert.That(() => pool.RentLinked(CancellationToken.None)).Throws<ObjectDisposedException>();
+    }
+
+    [Test]
     public async Task OutstandingLinkedRentalIsDisposedWhenPoolIsClosed()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
@@ -547,6 +559,7 @@ public class CancellationTokenSourcePoolTests
 
         await Assert.That(() => retained.Cancel()).Throws<ObjectDisposedException>();
         await Assert.That(() => pool.RentScoped()).Throws<ObjectDisposedException>();
+        await Assert.That(() => pool.RentScoped(out _)).Throws<ObjectDisposedException>();
     }
 
     [Test]
