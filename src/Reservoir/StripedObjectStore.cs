@@ -108,7 +108,6 @@ internal sealed class StripedObjectStore<T>
         return TryPop(stripe);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryPush(T item)
     {
         int stripeIndex = GetStartStripe();
