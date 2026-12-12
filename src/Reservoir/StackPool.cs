@@ -148,7 +148,12 @@ public sealed class StackPool<T>
             obj.Clear();
             return true;
 #else
+#if NET9_0_OR_GREATER
+            // Capacity inlines to the backing-array length load; EnsureCapacity(0) does not.
+            if (obj.Capacity > maximumRetainedCapacity)
+#else
             if (obj.EnsureCapacity(0) > maximumRetainedCapacity)
+#endif
             {
                 return false;
             }
