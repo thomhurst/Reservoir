@@ -86,7 +86,7 @@ public sealed class StackPool<T>
     /// <summary>Returns a stack, clearing it when retained and discarding it when too large.</summary>
     public void Return(Stack<T> stack)
     {
-        ThrowIfNull(stack);
+        ArgumentGuard.ThrowIfReturnedNull(stack);
 
         if (!TryReset(stack))
         {
@@ -112,14 +112,6 @@ public sealed class StackPool<T>
         if (TryReset(stack))
         {
             _pool.ReturnWithoutReset(stack);
-        }
-    }
-
-    private static void ThrowIfNull(Stack<T>? stack)
-    {
-        if (stack is null)
-        {
-            throw new ArgumentNullException(nameof(stack));
         }
     }
 

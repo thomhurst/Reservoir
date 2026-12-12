@@ -214,7 +214,7 @@ public class StripedObjectStoreContentionBenchmarks
         for (int i = 0; i < operationCount; i++)
         {
             Payload? item;
-            while (!store.TryPop(out item))
+            while ((item = store.TryPop()) is null)
             {
                 Thread.SpinWait(1);
             }
