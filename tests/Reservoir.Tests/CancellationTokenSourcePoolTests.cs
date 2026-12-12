@@ -69,6 +69,41 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ReturningOneLinkedSourceKeepsTheOtherSubscribedToSharedUpstream(bool returnFirst)
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        CancellationTokenSource first = pool.RentLinked(upstream.Token);
+        CancellationTokenSource second = pool.RentLinked(upstream.Token);
+
+        await Assert.That(second).IsNotSameReferenceAs(first);
+
+        CancellationTokenSource returned = returnFirst ? first : second;
+        using CancellationTokenSource remaining = returnFirst ? second : first;
+        returned.Dispose();
+        using CancellationTokenSource replacement = pool.Rent();
+
+        await Assert.That(replacement).IsSameReferenceAs(returned);
+
+        int remainingCallbacks = 0;
+        int replacementCallbacks = 0;
+        using CancellationTokenRegistration remainingRegistration = remaining.Token.Register(() => remainingCallbacks++);
+        using CancellationTokenRegistration replacementRegistration = replacement.Token.Register(() => replacementCallbacks++);
+
+        await Assert.That(remaining.IsCancellationRequested).IsFalse();
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+
+        upstream.Cancel();
+
+        await Assert.That(remaining.IsCancellationRequested).IsTrue();
+        await Assert.That(remainingCallbacks).IsEqualTo(1);
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+        await Assert.That(replacementCallbacks).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task AlreadyCanceledUpstreamProducesCanceledRental()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
