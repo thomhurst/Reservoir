@@ -186,6 +186,46 @@ public class CancellationTokenSourcePoolTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
+    public async Task CancelingOneLinkedSourceKeepsTheOtherSubscribedToSharedUpstream(bool cancelFirst)
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        CancellationTokenSource first = pool.RentLinked(upstream.Token);
+        CancellationTokenSource second = pool.RentLinked(upstream.Token);
+        CancellationTokenSource selected = cancelFirst ? first : second;
+        using CancellationTokenSource sibling = cancelFirst ? second : first;
+
+        int selectedCalls = 0;
+        int siblingCalls = 0;
+        using CancellationTokenRegistration siblingRegistration = sibling.Token.Register(() => siblingCalls++);
+
+        using (selected)
+        {
+            using CancellationTokenRegistration selectedRegistration = selected.Token.Register(() => selectedCalls++);
+            selected.Cancel();
+
+            await Assert.That(selected.IsCancellationRequested).IsTrue();
+            await Assert.That(selectedCalls).IsEqualTo(1);
+            await Assert.That(upstream.IsCancellationRequested).IsFalse();
+            await Assert.That(sibling.IsCancellationRequested).IsFalse();
+            await Assert.That(siblingCalls).IsEqualTo(0);
+        }
+
+        using CancellationTokenSource replacement = pool.Rent();
+
+        await Assert.That(replacement).IsNotSameReferenceAs(selected);
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+
+        upstream.Cancel();
+
+        await Assert.That(sibling.IsCancellationRequested).IsTrue();
+        await Assert.That(siblingCalls).IsEqualTo(1);
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     public async Task SharedUpstreamCancelsBothLinkedSourcesWhenOneCallbackThrows(bool throwOnFirst)
     {
         using var pool = new CancellationTokenSourcePool(maxCapacity: 2);
