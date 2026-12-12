@@ -371,6 +371,96 @@ public class ScopedCollectionPoolTests
     }
 
     [Test]
+    public async Task ScopedQueuePoolDiscardsOversizedQueueWithoutClearing()
+    {
+        var pool = new QueuePool<int>(maxRetainedCapacity: 16, maxCapacity: 1);
+        QueuePool<int>.Lease lease = pool.RentScoped(out Queue<int> oversized);
+        oversized.EnsureCapacity(32);
+        oversized.Enqueue(42);
+        lease.Dispose();
+
+        QueuePool<int>.Lease replacementLease = pool.RentScoped(out Queue<int> replacement);
+        int replacementCount = replacement.Count;
+        replacementLease.Dispose();
+
+        await Assert.That(replacement).IsNotSameReferenceAs(oversized);
+        await Assert.That(replacementCount).IsEqualTo(0);
+        await Assert.That(oversized.Single()).IsEqualTo(42);
+    }
+
+    [Test]
+    public async Task ScopedStackPoolDiscardsOversizedStackWithoutClearing()
+    {
+        var pool = new StackPool<int>(maxRetainedCapacity: 16, maxCapacity: 1);
+        StackPool<int>.Lease lease = pool.RentScoped(out Stack<int> oversized);
+        oversized.EnsureCapacity(32);
+        oversized.Push(42);
+        lease.Dispose();
+
+        StackPool<int>.Lease replacementLease = pool.RentScoped(out Stack<int> replacement);
+        int replacementCount = replacement.Count;
+        replacementLease.Dispose();
+
+        await Assert.That(replacement).IsNotSameReferenceAs(oversized);
+        await Assert.That(replacementCount).IsEqualTo(0);
+        await Assert.That(oversized.Single()).IsEqualTo(42);
+    }
+
+    [Test]
+    public async Task ScopedDictionaryPoolDiscardsOversizedDictionaryWithoutClearing()
+    {
+        var pool = new DictionaryPool<int, int>(maxRetainedCapacity: 16, maxCapacity: 1);
+        DictionaryPool<int, int>.Lease lease = pool.RentScoped(out Dictionary<int, int> oversized);
+        oversized.EnsureCapacity(32);
+        oversized.Add(1, 42);
+        lease.Dispose();
+
+        DictionaryPool<int, int>.Lease replacementLease = pool.RentScoped(out Dictionary<int, int> replacement);
+        int replacementCount = replacement.Count;
+        replacementLease.Dispose();
+
+        await Assert.That(replacement).IsNotSameReferenceAs(oversized);
+        await Assert.That(replacementCount).IsEqualTo(0);
+        await Assert.That(oversized.Single()).IsEqualTo(new KeyValuePair<int, int>(1, 42));
+    }
+
+    [Test]
+    public async Task ScopedHashSetPoolDiscardsOversizedHashSetWithoutClearing()
+    {
+        var pool = new HashSetPool<int>(maxRetainedCapacity: 16, maxCapacity: 1);
+        HashSetPool<int>.Lease lease = pool.RentScoped(out HashSet<int> oversized);
+        oversized.EnsureCapacity(32);
+        oversized.Add(42);
+        lease.Dispose();
+
+        HashSetPool<int>.Lease replacementLease = pool.RentScoped(out HashSet<int> replacement);
+        int replacementCount = replacement.Count;
+        replacementLease.Dispose();
+
+        await Assert.That(replacement).IsNotSameReferenceAs(oversized);
+        await Assert.That(replacementCount).IsEqualTo(0);
+        await Assert.That(oversized.Single()).IsEqualTo(42);
+    }
+
+    [Test]
+    public async Task ScopedStringBuilderPoolDiscardsOversizedStringBuilderWithoutClearing()
+    {
+        var pool = new StringBuilderPool(maxRetainedCapacity: 16, maxCapacity: 1);
+        StringBuilderPool.Lease lease = pool.RentScoped(out StringBuilder oversized);
+        oversized.EnsureCapacity(32);
+        oversized.Append("text");
+        lease.Dispose();
+
+        StringBuilderPool.Lease replacementLease = pool.RentScoped(out StringBuilder replacement);
+        int replacementLength = replacement.Length;
+        replacementLease.Dispose();
+
+        await Assert.That(replacement).IsNotSameReferenceAs(oversized);
+        await Assert.That(replacementLength).IsEqualTo(0);
+        await Assert.That(oversized.ToString()).IsEqualTo("text");
+    }
+
+    [Test]
     public async Task WarmScopedPoolAllocatesNothing()
     {
         var pool = new ListPool<AllocationMarker>();
