@@ -467,6 +467,72 @@ public class ScopedRentalTests
     }
 
     [Test]
+    [Arguments(4, false)]
+    [Arguments(4, true)]
+    [Arguments(65, false)]
+    [Arguments(65, true)]
+    public async Task FullPoolDestroyFailurePreservesRetainedObjects(int capacity, bool scoped)
+    {
+        using var pool = new ObjectPool<Item, Policy>(maxCapacity: capacity);
+        Item[] retained = Enumerable.Range(0, capacity).Select(_ => pool.Rent()).ToArray();
+        PooledLease<Item, Policy> lease = scoped ? pool.RentScoped() : default;
+        PooledLease<Item, Policy> copy = lease;
+        Item excess = scoped ? lease.Value : pool.Rent();
+        excess.DestroyFailure = new InvalidOperationException("destroy");
+
+        foreach (Item item in retained)
+        {
+            pool.Return(item);
+        }
+
+        Exception? caught = null;
+
+        try
+        {
+            if (scoped)
+            {
+                lease.Dispose();
+            }
+            else
+            {
+                pool.Return(excess);
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            caught = exception;
+        }
+
+        if (scoped)
+        {
+            copy.Dispose();
+        }
+
+        await Assert.That(caught).IsSameReferenceAs(excess.DestroyFailure);
+        await Assert.That(excess.ResetCount).IsEqualTo(1);
+        await Assert.That(excess.DestroyCount).IsEqualTo(1);
+
+        var remaining = new HashSet<Item>(retained, ReferenceEqualityComparer.Instance);
+        Item[] rented = Enumerable.Range(0, capacity).Select(_ => pool.Rent()).ToArray();
+
+        foreach (Item item in rented)
+        {
+            await Assert.That(remaining.Remove(item)).IsTrue();
+            await Assert.That(item.DestroyCount).IsEqualTo(0);
+        }
+
+        foreach (Item item in rented)
+        {
+            pool.Return(item);
+        }
+
+        pool.Dispose();
+
+        await Assert.That(retained.All(item => item.DestroyCount == 1)).IsTrue();
+        await Assert.That(excess.DestroyCount).IsEqualTo(1);
+    }
+
+    [Test]
     [Arguments(false, false)]
     [Arguments(false, true)]
     [Arguments(true, false)]
