@@ -129,42 +129,6 @@ public sealed class CancellationTokenSourcePool : IDisposable
         return ThrowDisposed();
     }
 
-    private void ReturnScoped(PooledCancellationTokenSource source)
-    {
-        if (Volatile.Read(ref _isDisposed) != 0)
-        {
-            _pool.Destroy(source);
-            return;
-        }
-
-        if (TryReset(source))
-        {
-            // The disposal check above already ran; ClearIfDisposed drains a source stored
-            // concurrently with Dispose, so no second pre-store check is needed.
-            _pool.ReturnWithoutReset(source);
-            _pool.ClearIfDisposed();
-        }
-    }
-
-    private bool TryReset(PooledCancellationTokenSource source)
-    {
-        try
-        {
-            if (new Policy(this).TryReset(source))
-            {
-                return true;
-            }
-        }
-        catch
-        {
-            _pool.Destroy(source);
-            throw;
-        }
-
-        _pool.Destroy(source);
-        return false;
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ThrowIfDisposed()
     {
@@ -241,14 +205,14 @@ public sealed class CancellationTokenSourcePool : IDisposable
     [DebuggerNonUserCode]
     public ref struct Lease
     {
-        private readonly CancellationTokenSourcePool? _pool;
+        private readonly ObjectPool<PooledCancellationTokenSource, Policy>? _pool;
 #pragma warning disable IDE0044 // Keep TryRelease calls on the lease field free of defensive copies.
         private ScopedPoolLease<PooledCancellationTokenSource> _lease;
 #pragma warning restore IDE0044
 
         internal Lease(CancellationTokenSourcePool pool, PooledCancellationTokenSource source)
         {
-            _pool = pool;
+            _pool = pool._pool;
             _lease = new ScopedPoolLease<PooledCancellationTokenSource>(source);
         }
 

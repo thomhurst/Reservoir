@@ -554,7 +554,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void ClearIfDisposed()
+    private void ClearIfDisposed()
     {
         if (Volatile.Read(ref _isDisposed) != 0)
         {
