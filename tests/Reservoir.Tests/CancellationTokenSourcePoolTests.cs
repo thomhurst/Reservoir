@@ -556,6 +556,44 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task LinkedAndScopedRentalsShareOneIdleSlot(bool returnLinkedFirst)
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        CancellationTokenSource linked = pool.RentLinked(upstream.Token);
+        CancellationTokenSourcePool.Lease lease = pool.RentScoped(out CancellationTokenSource scoped);
+
+        if (returnLinkedFirst)
+        {
+            linked.Dispose();
+            lease.Dispose();
+        }
+        else
+        {
+            lease.Dispose();
+            linked.Dispose();
+        }
+
+        using CancellationTokenSource first = pool.Rent();
+        using CancellationTokenSource second = pool.Rent();
+        bool reusedLinked = ReferenceEquals(first, linked) || ReferenceEquals(second, linked);
+        bool reusedScoped = ReferenceEquals(first, scoped) || ReferenceEquals(second, scoped);
+
+        upstream.Cancel();
+
+        await Assert.That(linked).IsNotSameReferenceAs(scoped);
+        await Assert.That(first).IsNotSameReferenceAs(second);
+        await Assert.That(reusedLinked).IsNotEqualTo(reusedScoped);
+        await Assert.That(first.Token.IsCancellationRequested).IsFalse();
+        await Assert.That(second.Token.IsCancellationRequested).IsFalse();
+
+        CancellationTokenSource excess = reusedLinked ? scoped : linked;
+        await Assert.That(() => excess.Cancel()).Throws<ObjectDisposedException>();
+    }
+
+    [Test]
     public async Task DisposeClearsSharedPoolWithoutClosingIt()
     {
         CancellationTokenSourcePool pool = CancellationTokenSourcePool.Shared;
