@@ -27,8 +27,8 @@ public class SmallPoolScanTests
     private static int VerifyHomeSlot(int capacity, int home)
     {
         using var pool = new ObjectPool<Item, Policy>(maxCapacity: capacity);
-        FieldInfo affinity = typeof(ObjectPool<Item, Policy>)
-            .GetField("s_threadStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo affinity = typeof(ThreadAffinity)
+            .GetField("s_mixedStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
         object? previous = affinity.GetValue(null);
         // Ordinal zero would mix to the unassigned marker, so start at one as threads do.
         uint ordinal = 1;
@@ -37,7 +37,7 @@ public class SmallPoolScanTests
             ordinal++;
         }
 
-        affinity.SetValue(null, ObjectPool<Item, Policy>.MixStripe(ordinal));
+        affinity.SetValue(null, ThreadAffinity.MixStripe(ordinal));
         try
         {
             var items = new Item[capacity + 1];

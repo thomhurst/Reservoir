@@ -16,7 +16,7 @@ internal ref struct ScopedPoolLease<T>
 
     internal ScopedPoolLease(T value)
     {
-        _state = ScopedPoolLeaseStateCache<T>.Acquire(out _token);
+        _state = ScopedPoolLeaseStateCache.Acquire(out _token);
         _value = value;
     }
 
@@ -51,9 +51,12 @@ internal ref struct ScopedPoolLease<T>
     }
 }
 
+// The state carries no pooled value, so one thread-static chain serves every T. A non-generic
+// thread static compiles to a flat thread-local load, where a generic one needs a
+// per-instantiation lookup on every scoped rent. Nested scopes of different types share the
+// chain through FindAvailable exactly like nested scopes of one type.
 [DebuggerNonUserCode]
-internal static class ScopedPoolLeaseStateCache<T>
-    where T : class
+internal static class ScopedPoolLeaseStateCache
 {
     [ThreadStatic]
     private static ScopedPoolLeaseState? s_state;
@@ -62,12 +65,12 @@ internal static class ScopedPoolLeaseStateCache<T>
     internal static ScopedPoolLeaseState Acquire(out long token)
     {
         ScopedPoolLeaseState state = s_state ?? Initialize();
-        if (!state.IsAvailable)
+        if (!state.TryAcquire(out token))
         {
-            state = ScopedPoolLeaseStateCache.FindAvailable(state);
+            state = FindAvailable(state);
+            token = state.AcquireAvailable();
         }
 
-        token = state.AcquireAvailable();
         return state;
     }
 
@@ -79,11 +82,7 @@ internal static class ScopedPoolLeaseStateCache<T>
         s_state = state;
         return state;
     }
-}
 
-[DebuggerNonUserCode]
-internal static class ScopedPoolLeaseStateCache
-{
     // Keep the caller's ownership token out of this helper so the JIT can promote lease
     // fields to registers even when the deeper lookup cannot be inlined.
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -148,6 +147,23 @@ internal class ScopedPoolLeaseState : CacheLinePadded
     }
 
     internal bool IsAvailable => (_version & 1) == 0;
+
+    // Reads the version once: an available state has an even version, so the acquired token
+    // is odd. Selection and acquisition run synchronously on the owning thread.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool TryAcquire(out long token)
+    {
+        long next = _version + 1;
+        if ((next & 1) == 0)
+        {
+            token = 0;
+            return false;
+        }
+
+        _version = next;
+        token = next;
+        return true;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long AcquireAvailable()
