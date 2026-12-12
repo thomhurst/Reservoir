@@ -6,8 +6,8 @@ function New-CheckRun([string]$Name, [string]$Conclusion, [string]$Status = 'COM
     [pscustomobject]@{ name = $Name; status = $Status; conclusion = $Conclusion }
 }
 
-function New-TimedCheckRun([string]$Name, [string]$Conclusion, $StartedAt, [string]$Status = 'COMPLETED', [string]$Workflow = 'Claude Code Review') {
-    [pscustomobject]@{ name = $Name; status = $Status; conclusion = $Conclusion; startedAt = $StartedAt; workflowName = $Workflow }
+function New-TimedCheckRun([string]$Name, [string]$Conclusion, $StartedAt, [string]$Status = 'COMPLETED', [string]$Workflow = 'Claude Code Review', $CompletedAt = $null) {
+    [pscustomobject]@{ name = $Name; status = $Status; conclusion = $Conclusion; startedAt = $StartedAt; completedAt = $CompletedAt; workflowName = $Workflow }
 }
 
 function New-StatusContext([string]$Context, [string]$State) {
@@ -135,6 +135,24 @@ $cases = @(
         Checks = @((New-TimedCheckRun 'build' 'FAILURE' '2026-12-12T12:00:00Z' -Workflow 'CI/CD'), (New-TimedCheckRun 'build' 'SKIPPED' '0001-01-01T00:00:00Z' -Workflow 'CI/CD'), $review)
         ForAutoMerge = $true
         Problems = @('build: conclusion=FAILURE')
+    },
+    @{
+        Name = 'arm passes when a run cancelled before it started finished before the newest run began'
+        Checks = @((New-TimedCheckRun 'claude-review' 'CANCELLED' '0001-01-01T00:00:00Z' -CompletedAt '2026-12-12T12:47:44Z'), (New-TimedCheckRun 'claude-review' 'SUCCESS' '2026-12-12T12:58:16Z'))
+        ForAutoMerge = $true
+        Problems = @()
+    },
+    @{
+        Name = 'arm keeps a run without a start time that finished after the newest run began'
+        Checks = @((New-TimedCheckRun 'claude-review' 'CANCELLED' $null -CompletedAt '2026-12-12T12:59:00Z'), (New-TimedCheckRun 'claude-review' 'SUCCESS' '2026-12-12T12:58:16Z'))
+        ForAutoMerge = $true
+        Problems = @('claude-review: conclusion=CANCELLED')
+    },
+    @{
+        Name = 'arm keeps a later failure beside a run without a start time that finished after it began'
+        Checks = @((New-TimedCheckRun 'claude-review' 'SUCCESS' $null -CompletedAt '2026-12-12T12:59:00Z'), (New-TimedCheckRun 'claude-review' 'FAILURE' '2026-12-12T12:58:16Z'))
+        ForAutoMerge = $true
+        Problems = @('claude-review: conclusion=FAILURE')
     },
     @{
         Name = 'merge keeps both unstarted runs of one check'
