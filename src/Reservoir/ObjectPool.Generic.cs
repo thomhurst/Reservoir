@@ -293,9 +293,9 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         }
 #endif
 
-        // The type test folds to a constant per instantiation, so marked policies reset inline
-        // while unmarked policies keep the out-of-line destroy-on-throw wrapper.
-        if (default(TPolicy) is INonThrowingResetPolicy)
+        // The cached type test folds to a constant per instantiation, so marked policies reset
+        // inline while unmarked policies keep the out-of-line destroy-on-throw wrapper.
+        if (ResetPolicyTraits<TPolicy>.IsNonThrowing)
         {
             return _policy.TryReset(obj);
         }
@@ -378,7 +378,8 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     }
 
     /// <summary>
-    /// Removes all retained objects and disposes those that implement <see cref="IDisposable"/>.
+    /// Removes all retained objects and passes each to the policy's
+    /// <see cref="IPooledObjectPolicy{T}.Destroy(T)"/> method.
     /// The pool remains usable.
     /// </summary>
     public void Clear()
@@ -449,8 +450,9 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
 #endif
 
     /// <summary>
-    /// Permanently closes the pool and disposes all retained disposable objects. Objects returned
-    /// after disposal are disposed instead of retained.
+    /// Permanently closes the pool and passes all retained objects to the policy's
+    /// <see cref="IPooledObjectPolicy{T}.Destroy(T)"/> method. The pool also passes
+    /// objects returned after disposal to this method.
     /// </summary>
     public void Dispose()
     {
