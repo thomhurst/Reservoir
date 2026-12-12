@@ -62,11 +62,11 @@ public class SmallPoolScanTests
     [Arguments(32, 0, 31)]
     [Arguments(32, 31, 0)]
     [Arguments(3, 1, 2)]
-    public async Task SlowScansRecordAndResumeFromTheSlotTheyHit(int capacity, int home, int remote)
+    public async Task SlowReturnsPreserveTheLastRemoteRentHint(int capacity, int home, int remote)
     {
         // Models a sparse handoff: another thread keeps returning to its own home slot while this
         // thread rents from an empty home. The cursor must name that remote slot, so the next slow
-        // rent probes it first, and a slow return must name the slot it filled.
+        // rent probes it first even after a slow return.
         using var pool = new ObjectPool<Item, Policy>(maxCapacity: capacity);
         FieldInfo affinity = typeof(ObjectPool<Item, Policy>)
             .GetField("s_threadStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -91,8 +91,7 @@ public class SmallPoolScanTests
                 rentCursors.Add(SmallPoolScanCursor.Value);
             }
 
-            // Fill home and the remote slot, then return again at home: the displaced object
-            // fills upward from the cursor, past the occupied remote slot, wrapping at the end.
+            // Displacing a home occupant must leave the remote rent hint intact.
             affinity.SetValue(null, StripeFor(pool, home));
             var first = new Item();
             var second = new Item();
@@ -111,17 +110,9 @@ public class SmallPoolScanTests
         }
 
         int remoteIndex = SlotIndex(remote);
-        int filled = (remote + 1) % capacity;
-        if (filled == home)
-        {
-            filled = (filled + 1) % capacity;
-        }
-
-        int expectedReturn = SlotIndex(filled);
-
         await Assert.That(rented).IsEquivalentTo(returned);
         await Assert.That(rentCursors).IsEquivalentTo(new[] { remoteIndex, remoteIndex, remoteIndex });
-        await Assert.That(returnCursor).IsEqualTo(expectedReturn);
+        await Assert.That(returnCursor).IsEqualTo(remoteIndex);
         await Assert.That(homeOccupant).IsEqualTo(1);
     }
 
