@@ -139,7 +139,10 @@ public sealed class CancellationTokenSourcePool : IDisposable
 
         if (TryReset(source))
         {
-            _pool.ReturnWithoutResetWithLifecycle(source);
+            // The disposal check above already ran; ClearIfDisposed drains a source stored
+            // concurrently with Dispose, so no second pre-store check is needed.
+            _pool.ReturnWithoutReset(source);
+            _pool.ClearIfDisposed();
         }
     }
 
@@ -226,7 +229,18 @@ public sealed class CancellationTokenSourcePool : IDisposable
             }
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void DisposeUpstreamRegistration()
+        {
+            // Unlinked rentals never register: skip the store and keep teardown out of line.
+            if (!_upstreamRegistration.Equals(default))
+            {
+                DisposeRegisteredUpstream();
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void DisposeRegisteredUpstream()
         {
             CancellationTokenRegistration registration = _upstreamRegistration;
             _upstreamRegistration = default;
