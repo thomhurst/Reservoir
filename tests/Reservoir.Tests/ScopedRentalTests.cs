@@ -467,6 +467,122 @@ public class ScopedRentalTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task StaticPolicyReturnPropagatesDestroyFailureOnceAsync(bool scoped, bool disposeFirst)
+    {
+        using var pool = new ObjectPool<Item, Policy>(new Policy(), maxCapacity: 1);
+        PooledLease<Item, Policy> lease = scoped ? pool.RentScoped() : default;
+        PooledLease<Item, Policy> copy = lease;
+        Item item = scoped ? lease.Value : pool.Rent();
+        item.Failure = "reject";
+        item.DestroyFailure = new InvalidOperationException("destroy");
+
+        if (disposeFirst)
+        {
+            pool.Dispose();
+        }
+
+        Exception? caught = null;
+        try
+        {
+            if (scoped)
+            {
+                lease.Dispose();
+            }
+            else
+            {
+                pool.Return(item);
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            caught = exception;
+        }
+
+        if (scoped)
+        {
+            copy.Dispose();
+        }
+
+        await AssertDestroyFailureAsync(item, caught, disposeFirst, pool.Rent, pool.Return, pool.Dispose);
+        await Assert.That(() => pool.RentScoped()).Throws<ObjectDisposedException>();
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task RuntimePolicyReturnPropagatesDestroyFailureOnceAsync(bool scoped, bool disposeFirst)
+    {
+        using var pool = new ObjectPool<Item>(new Policy(), maxCapacity: 1);
+        PooledLease<Item> lease = scoped ? pool.RentScoped() : default;
+        PooledLease<Item> copy = lease;
+        Item item = scoped ? lease.Value : pool.Rent();
+        item.Failure = "reject";
+        item.DestroyFailure = new InvalidOperationException("destroy");
+
+        if (disposeFirst)
+        {
+            pool.Dispose();
+        }
+
+        Exception? caught = null;
+        try
+        {
+            if (scoped)
+            {
+                lease.Dispose();
+            }
+            else
+            {
+                pool.Return(item);
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            caught = exception;
+        }
+
+        if (scoped)
+        {
+            copy.Dispose();
+        }
+
+        await AssertDestroyFailureAsync(item, caught, disposeFirst, pool.Rent, pool.Return, pool.Dispose);
+        await Assert.That(() => pool.RentScoped()).Throws<ObjectDisposedException>();
+    }
+
+    private static async Task AssertDestroyFailureAsync(Item item, Exception? caught, bool disposeFirst,
+        Func<Item> rent, Action<Item> returnItem, Action dispose)
+    {
+        await Assert.That(caught).IsSameReferenceAs(item.DestroyFailure);
+        await Assert.That(item.ResetCount).IsEqualTo(disposeFirst ? 0 : 1);
+        await Assert.That(item.DestroyCount).IsEqualTo(1);
+
+        if (disposeFirst)
+        {
+            await Assert.That(() => rent()).Throws<ObjectDisposedException>();
+        }
+        else
+        {
+            Item replacement = rent();
+            await Assert.That(replacement).IsNotSameReferenceAs(item);
+            returnItem(replacement);
+            Item reused = rent();
+            await Assert.That(reused).IsSameReferenceAs(replacement);
+            returnItem(reused);
+        }
+
+        dispose();
+        dispose();
+        await Assert.That(item.DestroyCount).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ClearPreservesOutstandingOwnershipAndDisposeDestroysLateReturn()
     {
         var pool = new ObjectPool<Item, Policy>(maxCapacity: 1);
@@ -550,6 +666,7 @@ public class ScopedRentalTests
         internal int DestroyCount;
         internal int Owner;
         internal string? Failure;
+        internal InvalidOperationException? DestroyFailure;
     }
 
     private readonly struct Policy(ConcurrentBag<Item>? created = null) : IPooledObjectDestroyPolicy<Item>
@@ -573,6 +690,11 @@ public class ScopedRentalTests
         public void Destroy(Item item)
         {
             Interlocked.Increment(ref item.DestroyCount);
+            if (item.DestroyFailure is { } failure)
+            {
+                throw failure;
+            }
+
             if (item.Failure == "both-throw")
             {
                 throw new ApplicationException("destroy");
