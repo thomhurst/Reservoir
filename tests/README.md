@@ -1,6 +1,6 @@
 # Runtime coverage
 
-CI runs both TUnit suites on Windows x64, Linux x64, and Linux ARM64 (`ubuntu-24.04-arm`). The modern suite runs against the net8.0 and net10.0 assets. This includes concurrent rent/return/clear/dispose, scoped/manual TLS ownership, stale leases, cancellation sources, and tracked-tier collection tests. ARM64 exercises the tracked tier's interlocked take instead of the x86/x64 asymmetric-clear path.
+CI runs both TUnit suites on Windows x64, Linux x64, and Linux ARM64 (`ubuntu-24.04-arm`). The modern suite runs against the net8.0 and net10.0 assets. `BenchmarkDocsTests` check a PowerShell script rather than library code, so they compile only into the net10.0 build of `Reservoir.Tests` and run once per job. This includes concurrent rent/return/clear/dispose, scoped/manual TLS ownership, stale leases, cancellation sources, and tracked-tier collection tests. ARM64 exercises the tracked tier's interlocked take instead of the x86/x64 asymmetric-clear path.
 
 `Reservoir.NetStandard.Tests` remains a full TUnit suite consuming the netstandard2.0 asset on .NET 8. It validates that asset on a modern runtime, including runtime API discovery; it does not emulate older runtime collection layouts.
 
