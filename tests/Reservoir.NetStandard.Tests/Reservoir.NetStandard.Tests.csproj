@@ -22,7 +22,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\Reservoir.Tests\*.cs" Link="%(Filename)%(Extension)" />
+    <!-- BenchmarkDocsTests check a PowerShell script, not the library asset; Reservoir.Tests runs them on net10.0. -->
+    <Compile Include="..\Reservoir.Tests\*.cs" Exclude="..\Reservoir.Tests\BenchmarkDocsTests.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="..\..\benchmarks\Reservoir.Benchmarks\SmallPoolAffinity.cs" Link="Benchmarks\SmallPoolAffinity.cs" />
   </ItemGroup>
 </Project>

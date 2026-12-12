@@ -21,6 +21,11 @@
     <ProjectReference Include="..\..\src\Reservoir\Reservoir.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <!-- BenchmarkDocsTests check a PowerShell script, so the runtime does not change what they test; run them once, on net10.0. -->
+    <Compile Remove="BenchmarkDocsTests.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- Share the benchmark helper's source so a change to the pool's stripe field fails a test. -->
     <Compile Include="..\..\benchmarks\Reservoir.Benchmarks\SmallPoolAffinity.cs" Link="Benchmarks\SmallPoolAffinity.cs" />

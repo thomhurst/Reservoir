@@ -131,7 +131,7 @@ jobs:
           done
 
       # BenchmarkDocsTests exercise a PowerShell script, not precompiled library code; the
-      # main test job covers them.
+      # main test job covers them. Only the net10.0 build compiles them.
       - name: Test net8.0
         run: ./artifacts/ready-to-run/net8.0/Reservoir.Tests --treenode-filter '/*/*/(!BenchmarkDocsTests)/*'
 
