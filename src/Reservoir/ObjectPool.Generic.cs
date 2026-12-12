@@ -295,9 +295,9 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         }
 #endif
 
-        // The type test folds to a constant per instantiation, so marked policies reset inline
-        // while unmarked policies keep the out-of-line destroy-on-throw wrapper.
-        if (default(TPolicy) is INonThrowingResetPolicy)
+        // The cached type test folds to a constant per instantiation, so marked policies reset
+        // inline while unmarked policies keep the out-of-line destroy-on-throw wrapper.
+        if (ResetPolicyTraits<TPolicy>.IsNonThrowing)
         {
             return _policy.TryReset(obj);
         }

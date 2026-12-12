@@ -98,9 +98,49 @@ jobs:
       - name: Run
         run: ./artifacts/native-aot/Reservoir.NativeAot.Tests
 
+  ready-to-run:
+    name: ReadyToRun Tests
+    # Draft PRs are reviewed before CI runs: skip before renting a runner. `ready_for_review`
+    # starts this job; dependent jobs skip with it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    env:
+      # Keep the precompiled code for the whole run. Tier-up would replace it with JIT code and
+      # hide ReadyToRun-only regressions, such as the per-return policy box in issue #234.
+      DOTNET_TieredCompilation: 0
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Publish ReadyToRun
+        run: |
+          for framework in net8.0 net10.0; do
+            dotnet publish tests/Reservoir.Tests/Reservoir.Tests.csproj \
+              --configuration Release \
+              --framework "$framework" \
+              --use-current-runtime \
+              --self-contained false \
+              -p:PublishReadyToRun=true \
+              --output "artifacts/ready-to-run/$framework"
+          done
+
+      # BenchmarkDocsTests exercise a PowerShell script, not precompiled library code; the
+      # main test job covers them.
+      - name: Test net8.0
+        run: ./artifacts/ready-to-run/net8.0/Reservoir.Tests --treenode-filter '/*/*/(!BenchmarkDocsTests)/*'
+
+      - name: Test net10.0
+        run: ./artifacts/ready-to-run/net10.0/Reservoir.Tests --treenode-filter '/*/*/(!BenchmarkDocsTests)/*'
+
   package:
     name: Pack
-    needs: [test, native-aot]
+    needs: [test, native-aot, ready-to-run]
     runs-on: ubuntu-latest
 
     steps:
@@ -197,7 +237,7 @@ jobs:
     # unevaluated name expression, never as `CI Passed`, so a draft run cannot satisfy the
     # ruleset. A cancelled run skips it the same way. Failed or cancelled jobs fail it.
     name: ${{ github.event.pull_request.draft == false && 'CI Passed' || 'CI Passed (draft)' }}
-    needs: [test, native-aot, package]
+    needs: [test, native-aot, ready-to-run, package]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
