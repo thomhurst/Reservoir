@@ -20,4 +20,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Reservoir\Reservoir.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- Share the benchmark helper's source so a change to the pool's stripe field fails a test. -->
+    <Compile Include="..\..\benchmarks\Reservoir.Benchmarks\SmallPoolAffinity.cs" Link="Benchmarks\SmallPoolAffinity.cs" />
+  </ItemGroup>
 </Project>

@@ -1,4 +1,3 @@
-using System.Reflection;
 using BenchmarkDotNet.Attributes;
 
 namespace Reservoir.Benchmarks;
@@ -45,15 +44,14 @@ public class ObjectPoolCollisionBenchmarks
             pool.Return(item);
         }
 
-        FieldInfo affinity = typeof(ObjectPool<Payload, Policy>)
-            .GetField("s_threadStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var affinity = new SmallPoolAffinity(typeof(ObjectPool<Payload, Policy>));
         bool[] initialized = new bool[WorkerCount];
         int operationsPerWorker = OperationsPerInvocation / WorkerCount;
         _workers = new BenchmarkWorkerGroup(WorkerCount, worker =>
         {
             if (!initialized[worker])
             {
-                affinity.SetValue(null, CollidingAffinity ? 1 : worker + 1);
+                affinity.Pin(SmallPoolAffinity.GetOrdinal(worker, CollidingAffinity));
                 initialized[worker] = true;
             }
 
