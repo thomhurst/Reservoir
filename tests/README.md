@@ -51,4 +51,9 @@ dotnet mutato
 
 The run builds in Release, as CI does, and writes an HTML report to `.mutato/reports/` (ignored by git). To check only the code a branch changes, add `--since origin/main`.
 
-The configuration leaves out `BenchmarkDocsTests`, which start processes and write files but exercise no library code. It also turns off `precompile`: Mutato's ReadyToRun step makes `CancellationTokenSourcePool` box its policy until tiered compilation recompiles the method, which fails the zero-allocation tests at baseline ([#234](https://github.com/thomhurst/Reservoir/issues/234)).
+The configuration leaves out `BenchmarkDocsTests`, which start processes and write files but exercise no library code. Mutato's default ReadyToRun precompile step stays on: the zero-allocation tests pass at baseline with it since [#246](https://github.com/thomhurst/Reservoir/pull/246) fixed the policy boxing ([#234](https://github.com/thomhurst/Reservoir/issues/234)).
+
+[Mutation testing](../.github/workflows/mutation-testing.yml) runs Mutato on `ubuntu-latest`:
+
+- Every Sunday at 05:00 UTC, and on manual dispatch, it mutates the whole library and fails when the mutation score is below 80%. The score was 84.2% when this gate was added; runs vary by about one point.
+- On a ready pull request that changes `src/`, the Mutato configuration, or the workflow, it mutates only the changed code (`--since origin/main`) and reports the score in the job summary without failing. A diff-scoped score covers few mutants, and most survivors here are equivalent performance heuristics, so review the survivors in the `mutation-report` artifact instead.

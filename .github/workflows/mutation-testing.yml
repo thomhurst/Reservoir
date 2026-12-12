@@ -1,0 +1,102 @@
+name: Mutation testing
+
+# Runs Mutato (.mutato/config.json) against Reservoir.Tests. tests/README.md documents both modes.
+#
+# - Weekly schedule and manual dispatch: mutate the whole library and fail when the mutation score
+#   is below MUTATION_SCORE_THRESHOLD. This is the regression gate.
+# - Pull requests that change library source: mutate only the code the PR changes and report the
+#   score in the job summary without failing. A diff-scoped score covers a handful of mutants, and
+#   most survivors in this library are equivalent performance heuristics, so a fixed threshold
+#   there would fail sound changes. Reviewers read the summary and the survivor report instead.
+on:
+  schedule:
+    - cron: '0 5 * * 0'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths:
+      - 'src/**'
+      - '.mutato/**'
+      - '.config/dotnet-tools.json'
+      - '.github/workflows/mutation-testing.yml'
+
+permissions:
+  contents: read
+
+# A newer event on the same PR, including `converted_to_draft`, cancels the PR's in-progress run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+  # The full run fails below this percentage. The score was 84.2% when the gate was added, so the
+  # margin absorbs run-to-run noise while catching a real drop. Keep tests/README.md in step.
+  MUTATION_SCORE_THRESHOLD: 80
+
+jobs:
+  mutate:
+    name: Mutato
+    # Draft PRs are reviewed before CI runs: skip before renting a runner. `ready_for_review`
+    # starts this job.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # `--since` compares against the merge base with the PR's base branch.
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Run Mutato
+        shell: pwsh
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          $arguments = @('mutato', '--plain', '--no-history')
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $arguments += @('--since', "origin/$env:BASE_REF")
+            $mode = "Code changed since ``origin/$env:BASE_REF`` (report only, no threshold)"
+          } else {
+            $arguments += @('--threshold-break', $env:MUTATION_SCORE_THRESHOLD)
+            $mode = "Whole library (fails below $env:MUTATION_SCORE_THRESHOLD%)"
+          }
+
+          & dotnet @arguments 2>&1 | Tee-Object -Variable output
+          $exitCode = $LASTEXITCODE
+
+          $score = $output | Select-String -Pattern '^\s*score\s+(\S+)' | Select-Object -Last 1
+          $scoreText = if ($score) { $score.Matches[0].Groups[1].Value } else { 'not reported (nothing to mutate, or the run failed)' }
+          @(
+            '## Mutation testing'
+            ''
+            "- Scope: $mode"
+            "- Score: $scoreText"
+            "- Mutato exit code: $exitCode (0 completed, 1 no trustworthy result, 2 below threshold)"
+            ''
+            'The HTML report with every survivor is in the `mutation-report` artifact.'
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+          exit $exitCode
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: .mutato/reports/
+          if-no-files-found: ignore
+          retention-days: 14
