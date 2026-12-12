@@ -232,17 +232,13 @@ public sealed class CancellationTokenSourcePool : IDisposable
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void DisposeUpstreamRegistration()
         {
-            // Unlinked rentals never register: skip the store and keep teardown out of line.
-            if (!_upstreamRegistration.Equals(default))
-            {
-                DisposeRegisteredUpstream();
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private void DisposeRegisteredUpstream()
-        {
             CancellationTokenRegistration registration = _upstreamRegistration;
+
+            if (registration.Equals(default))
+            {
+                return;
+            }
+
             _upstreamRegistration = default;
             registration.Dispose();
         }
