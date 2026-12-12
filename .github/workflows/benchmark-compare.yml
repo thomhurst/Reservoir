@@ -9,11 +9,11 @@ on:
   workflow_dispatch:
     inputs:
       baseline_ref:
-        description: 'Baseline git ref (branch, tag, or SHA)'
+        description: 'Baseline git ref (branch, tag, or full or abbreviated SHA)'
         required: false
         default: main
       candidate_ref:
-        description: 'Candidate git ref; defaults to the ref this workflow runs from'
+        description: 'Candidate git ref (branch, tag, or full or abbreviated SHA); defaults to the commit this workflow runs from'
         required: false
         default: ''
       filter:
@@ -80,16 +80,39 @@ jobs:
           ) }}
 
     steps:
+      # actions/checkout fetches a ref by name, so an abbreviated SHA fails there. Resolve both
+      # refs to full commit SHAs first, which also pins both matrix groups to the same commits
+      # and fails early with a clear message when a ref does not exist.
+      - name: Resolve refs
+        id: refs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE_REF: ${{ inputs.baseline_ref || 'main' }}
+          CANDIDATE_REF: ${{ inputs.candidate_ref || github.sha }}
+        run: |
+          resolve() {
+            local sha
+            if ! sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$2" --jq .sha 2>&1); then
+              echo "::error::Cannot resolve $1 ref '$2' to a commit: $sha"
+              return 1
+            fi
+            echo "$1 ref '$2' resolved to $sha"
+            echo "$1=$sha" >> "$GITHUB_OUTPUT"
+          }
+          resolve baseline "$BASELINE_REF"
+          resolve candidate "$CANDIDATE_REF"
+
       - name: Checkout candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate_ref || github.ref }}
+          ref: ${{ steps.refs.outputs.candidate }}
           path: candidate
 
       - name: Checkout baseline
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.baseline_ref || 'main' }}
+          ref: ${{ steps.refs.outputs.baseline }}
           path: baseline
 
       - name: Setup .NET
@@ -118,7 +141,6 @@ jobs:
           -p:ReservoirTargetFramework="$ReservoirTargetFramework"
 
       - name: Run benchmarks
-        shell: pwsh
         env:
           BENCH_FILTER: ${{ matrix.group.filter }}
           BENCH_JOB: ${{ matrix.group.job }}
@@ -126,68 +148,86 @@ jobs:
           BENCH_LAUNCH_COUNT: ${{ inputs.launch_count || '1' }}
           DOTNET_JitDisasm: ${{ inputs.jit_disasm || '' }}
           DOTNET_JitDisasmDiffable: '1'
+        # bash, not pwsh: pwsh on Linux expands unquoted native arguments, including variables
+        # and splatted arrays, as file globs against the working directory, so the filter
+        # *ScopedRentalBenchmarks* reached BenchmarkDotNet as ScopedRentalBenchmarks.cs. read -a
+        # splits on whitespace without globbing, and quoted array expansion passes each pattern
+        # verbatim.
+        shell: bash
         run: |
-          # Force arrays: splatting a single string would spread its characters.
-          [string[]] $filters = @($env:BENCH_FILTER -split '\s+' | Where-Object { $_ })
-          [string[]] $runtimes = @($env:BENCH_RUNTIMES -split '\s+' | Where-Object { $_ })
-          [int] $launchCount = $env:BENCH_LAUNCH_COUNT
-          if ($launchCount -lt 1 -or $launchCount -gt 10) { throw 'launch_count must be between 1 and 10.' }
-          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          # Check exit codes explicitly so failures print their log tail before the step exits.
+          set +e -uo pipefail
+          read -ra filters <<< "$BENCH_FILTER"
+          read -ra runtimes <<< "$BENCH_RUNTIMES"
+          launch_count="$BENCH_LAUNCH_COUNT"
+          if ! [[ "$launch_count" =~ ^[0-9]+$ ]] || (( launch_count < 1 || launch_count > 10 )); then
+            echo "::error::launch_count must be between 1 and 10."
+            exit 1
+          fi
 
-          $artifacts = Join-Path $PWD 'artifacts'
+          artifacts="$PWD/artifacts"
+          mkdir -p "$artifacts"
 
-          foreach ($side in 'baseline', 'candidate') {
-            Write-Host "::group::$side"
+          has_reports() {
+            [[ -n $(find "$1/results" -name '*-report-github.md' -print -quit 2>/dev/null) ]]
+          }
+
+          for side in baseline candidate; do
+            echo "::group::$side"
             # BenchmarkDotNet locates the project by walking up from the working directory and
             # then scanning every subfolder for a csproj with the benchmark assembly's name, so it
             # must start inside this side's project directory or it finds both checkouts.
-            Push-Location "$side/benchmarks/Reservoir.Benchmarks"
-            try {
-              # Invoke the built assembly directly so dotnet run cannot expand glob filters
-              # into source filenames when forwarding arguments on Unix.
-              & dotnet bin/Release/net10.0/Reservoir.Benchmarks.dll `
-                --filter @filters `
-                --job Dry `
-                --runtimes @runtimes `
-                --artifacts (Join-Path $artifacts "$side-dry") 2>&1 |
-                Tee-Object -FilePath (Join-Path $artifacts "$side-dry.log")
-              if ($LASTEXITCODE -ne 0) { throw "The $side Dry validation failed." }
-              $dryReports = @(Get-ChildItem (Join-Path $artifacts "$side-dry/results") -Filter '*-report-github.md' -ErrorAction SilentlyContinue)
-              $dryFailed = Select-String -Path (Join-Path $artifacts "$side-dry.log") -Pattern 'executed benchmarks: 0$|There are not any results runs' -Quiet
-              if ($dryReports.Count -eq 0 -or $dryFailed) { throw "The $side Dry validation produced no usable results." }
+            pushd "$side/benchmarks/Reservoir.Benchmarks" > /dev/null
 
-              & dotnet bin/Release/net10.0/Reservoir.Benchmarks.dll `
-                --filter @filters `
-                --job "$env:BENCH_JOB" `
-                --launchCount $launchCount `
-                --runtimes @runtimes `
-                --artifacts (Join-Path $artifacts $side) 2>&1 |
-                Tee-Object -FilePath (Join-Path $artifacts "$side.log")
-              $exitCode = $LASTEXITCODE
-            }
-            finally {
-              Pop-Location
-            }
-            Write-Host "::endgroup::"
-            if ($exitCode -ne 0) {
-              Get-Content "artifacts/$side.log" -Tail 200
-              exit $exitCode
-            }
+            dotnet bin/Release/net10.0/Reservoir.Benchmarks.dll \
+              --filter "${filters[@]}" \
+              --job Dry \
+              --runtimes "${runtimes[@]}" \
+              --artifacts "$artifacts/$side-dry" 2>&1 |
+              tee "$artifacts/$side-dry.log"
+            if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
+              echo "::error::The $side Dry validation failed."
+              exit 1
+            fi
 
-            $reports = @(Get-ChildItem "artifacts/$side/results" -Filter '*-report-github.md' -ErrorAction SilentlyContinue)
-            $executedNone = Select-String -Path "artifacts/$side.log" -Pattern 'Global total time:.*executed benchmarks: 0$' -Quiet
-            if ($reports.Count -eq 0 -or $executedNone) {
-              Get-Content "artifacts/$side.log" -Tail 50
-              throw "The $side run executed no benchmarks."
-            }
-          }
+            if ! has_reports "$artifacts/$side-dry" ||
+              grep -Eq 'executed benchmarks: 0$|There are not any results runs' "$artifacts/$side-dry.log"; then
+              echo "::error::The $side Dry validation produced no usable results."
+              exit 1
+            fi
+
+            dotnet bin/Release/net10.0/Reservoir.Benchmarks.dll \
+              --filter "${filters[@]}" \
+              --job "$BENCH_JOB" \
+              --launchCount "$launch_count" \
+              --runtimes "${runtimes[@]}" \
+              --artifacts "$artifacts/$side" 2>&1 |
+              tee "$artifacts/$side.log"
+            exit_code=${PIPESTATUS[0]}
+
+            popd > /dev/null
+            echo "::endgroup::"
+            if [[ $exit_code -ne 0 ]]; then
+              tail -n 200 "$artifacts/$side.log"
+              exit "$exit_code"
+            fi
+
+            if ! has_reports "$artifacts/$side" ||
+              grep -Eq 'Global total time:.*executed benchmarks: 0$' "$artifacts/$side.log"; then
+              tail -n 50 "$artifacts/$side.log"
+              echo "::error::The $side run executed no benchmarks."
+              exit 1
+            fi
+          done
 
       - name: Publish results to job summary
         if: always()
         shell: pwsh
         env:
           BASELINE_REF: ${{ inputs.baseline_ref || 'main' }}
+          BASELINE_SHA: ${{ steps.refs.outputs.baseline }}
           CANDIDATE_REF: ${{ inputs.candidate_ref || github.ref }}
+          CANDIDATE_SHA: ${{ steps.refs.outputs.candidate }}
           GROUP_NAME: ${{ matrix.group.name }}
           GROUP_FILTER: ${{ matrix.group.filter }}
           GROUP_JOB: ${{ matrix.group.job }}
@@ -195,7 +235,7 @@ jobs:
         run: |
           "## Reservoir benchmark comparison: $env:GROUP_NAME" >> $env:GITHUB_STEP_SUMMARY
           "" >> $env:GITHUB_STEP_SUMMARY
-          "Baseline ``$env:BASELINE_REF`` versus candidate ``$env:CANDIDATE_REF`` on the same runner; filter ``$env:GROUP_FILTER``, job ``$env:GROUP_JOB``." >> $env:GITHUB_STEP_SUMMARY
+          "Baseline ``$env:BASELINE_REF`` (``$env:BASELINE_SHA``) versus candidate ``$env:CANDIDATE_REF`` (``$env:CANDIDATE_SHA``) on the same runner; filter ``$env:GROUP_FILTER``, job ``$env:GROUP_JOB``." >> $env:GITHUB_STEP_SUMMARY
           "Reservoir target framework override: ``$env:ReservoirTargetFramework`` (empty selects the host asset)." >> $env:GITHUB_STEP_SUMMARY
           "Independent measured processes per benchmark: ``$env:LAUNCH_COUNT``." >> $env:GITHUB_STEP_SUMMARY
 
