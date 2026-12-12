@@ -95,7 +95,7 @@ public class StripedObjectStoreHandoffBenchmarks
             }
 
             Payload? item;
-            while ((item = store.TryPop()) is null)
+            while ((item = StripedObjectStorePop<Payload>.Pop(store)) is null)
             {
                 Thread.SpinWait(1);
             }
