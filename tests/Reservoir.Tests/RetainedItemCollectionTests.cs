@@ -5,6 +5,155 @@ namespace Reservoir.Tests;
 public class RetainedItemCollectionTests
 {
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IdleListReleasesElements(bool scoped)
+    {
+        var pool = new ListPool<object>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckIdleCollectionAsync<List<object>>(pool.Rent, pool.Return, use =>
+        {
+            using ListPool<object>.Lease lease = pool.RentScoped(out List<object> collection);
+            use(collection);
+        }, collection => collection.Count, scoped, (collection, first, second) =>
+        {
+            collection.Add(first);
+            collection.Add(second);
+        });
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IdleQueueReleasesElements(bool scoped)
+    {
+        var pool = new QueuePool<object>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckIdleCollectionAsync<Queue<object>>(pool.Rent, pool.Return, use =>
+        {
+            using QueuePool<object>.Lease lease = pool.RentScoped(out Queue<object> collection);
+            use(collection);
+        }, collection => collection.Count, scoped, (collection, first, second) =>
+        {
+            collection.Enqueue(first);
+            collection.Enqueue(second);
+        });
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IdleStackReleasesElements(bool scoped)
+    {
+        var pool = new StackPool<object>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckIdleCollectionAsync<Stack<object>>(pool.Rent, pool.Return, use =>
+        {
+            using StackPool<object>.Lease lease = pool.RentScoped(out Stack<object> collection);
+            use(collection);
+        }, collection => collection.Count, scoped, (collection, first, second) =>
+        {
+            collection.Push(first);
+            collection.Push(second);
+        });
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IdleHashSetReleasesElements(bool scoped)
+    {
+        var pool = new HashSetPool<object>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckIdleCollectionAsync<HashSet<object>>(pool.Rent, pool.Return, use =>
+        {
+            using HashSetPool<object>.Lease lease = pool.RentScoped(out HashSet<object> collection);
+            use(collection);
+        }, collection => collection.Count, scoped, (collection, first, second) =>
+        {
+            collection.Add(first);
+            collection.Add(second);
+        });
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IdleDictionaryReleasesKeysAndValues(bool scoped)
+    {
+        var pool = new DictionaryPool<object, object>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        await CheckIdleCollectionAsync<Dictionary<object, object>>(pool.Rent, pool.Return, use =>
+        {
+            using DictionaryPool<object, object>.Lease lease = pool.RentScoped(out Dictionary<object, object> collection);
+            use(collection);
+        }, collection => collection.Count, scoped, (collection, key, value) => collection.Add(key, value));
+    }
+
+    private static async Task CheckIdleCollectionAsync<T>(
+        Func<T> rent,
+        Action<T> returnItem,
+        Action<Action<T>> useScoped,
+        Func<T, int> count,
+        bool scoped,
+        Action<T, object, object> populate) where T : class
+    {
+        (WeakReference<T> rental, WeakReference<object> first, WeakReference<object> second) =
+            SeedCollection(rent, returnItem, useScoped, scoped, populate);
+
+        bool firstAlive = CollectAndCheck(first);
+        bool secondAlive = CollectAndCheck(second);
+        GC.KeepAlive(rent.Target);
+        await Assert.That(firstAlive).IsFalse();
+        await Assert.That(secondAlive).IsFalse();
+
+        T next = rent();
+
+        try
+        {
+            await Assert.That(rental.TryGetTarget(out T? original)).IsTrue();
+            await Assert.That(next).IsSameReferenceAs(original);
+            await Assert.That(count(next)).IsEqualTo(0);
+        }
+        finally
+        {
+            returnItem(next);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference<T>, WeakReference<object>, WeakReference<object>) SeedCollection<T>(
+        Func<T> rent,
+        Action<T> returnItem,
+        Action<Action<T>> useScoped,
+        bool scoped,
+        Action<T, object, object> populate) where T : class
+    {
+        object first = new();
+        object second = new();
+        WeakReference<T>? rental = null;
+
+        void Fill(T collection)
+        {
+            rental = new WeakReference<T>(collection);
+            populate(collection, first, second);
+        }
+
+        if (scoped)
+        {
+            useScoped(Fill);
+        }
+        else
+        {
+            T collection = rent();
+            Fill(collection);
+            returnItem(collection);
+        }
+
+        return (rental!, new(first), new(second));
+    }
+
+    [Test]
     [Arguments(false, false)]
     [Arguments(false, true)]
     [Arguments(true, false)]
