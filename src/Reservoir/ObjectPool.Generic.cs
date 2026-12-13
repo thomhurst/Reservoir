@@ -30,16 +30,6 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     private const int FirstSlotOffset = CacheLineSlotStride;
     // Bound the cache-line store to 4 KiB plus the header line and a 64-slot worst-case scan.
     private const int MaximumCacheLineSlotCapacity = 64;
-    private const uint StripeHashMultiplier = 2_654_435_769u;
-
-    // Cache only scalar affinity; retained objects remain enumerable in the shared array.
-    // Holds the thread's already-mixed ordinal so the hot paths do no multiply between the
-    // thread-static load and the slot's interlocked operation. Ordinals start at one and the
-    // multiplier is odd, so a mixed value is never zero and zero marks an unassigned thread.
-    [ThreadStatic]
-    private static uint s_threadStripe;
-
-    private static int s_nextThreadStripe;
 
     private readonly ObjectWrapper[] _items;
     private readonly int _indexMask;
@@ -217,7 +207,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         ObjectWrapper[] items = _items;
         // Resume at the last successful steal. Returning a displaced object must leave
         // this hint intact so a repeated handoff probes the same remote slot first.
-        int begin = SmallPoolScanCursor.Value;
+        int begin = ThreadAffinity.LastSmallRentSlot;
         int stop;
         if (begin >= FirstSlotOffset && begin < items.Length)
         {
@@ -235,7 +225,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
 #if NET5_0_OR_GREATER
         // Step slot references directly. Indexed loops are cloned by the JIT and recompute each
         // slot address with a bounds check. Both loops only step down to index 0 or to stop, so
-        // no reference ever points outside the array.
+        // the final decrement lands in the reserved header at index zero.
         ref ObjectWrapper data = ref MemoryMarshal.GetArrayDataReference(items);
         Debug.Assert(FirstSlotOffset == CacheLineSlotStride);
         ref ObjectWrapper first = ref Unsafe.Add(ref data, FirstSlotOffset);
@@ -249,7 +239,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot.Element, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = GetIndex(ref data, ref slot);
+                ThreadAffinity.LastSmallRentSlot = GetIndex(ref data, ref slot);
                 return item;
             }
         }
@@ -265,11 +255,12 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot.Element, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = GetIndex(ref data, ref slot);
+                ThreadAffinity.LastSmallRentSlot = GetIndex(ref data, ref slot);
                 return item;
             }
         }
 #else
+        // Keep the same two ranges as the reference loops above.
         for (int index = begin; index >= FirstSlotOffset; index -= CacheLineSlotStride)
         {
             ref T? slot = ref items[index].Element;
@@ -279,7 +270,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = index;
+                ThreadAffinity.LastSmallRentSlot = index;
                 return item;
             }
         }
@@ -293,7 +284,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = index;
+                ThreadAffinity.LastSmallRentSlot = index;
                 return item;
             }
         }
@@ -558,6 +549,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int GetIndex(ref ObjectWrapper data, ref ObjectWrapper slot)
     {
+        Debug.Assert((Unsafe.SizeOf<ObjectWrapper>() & (Unsafe.SizeOf<ObjectWrapper>() - 1)) == 0);
         return (int)((nuint)Unsafe.ByteOffset(ref data, ref slot) / (nuint)Unsafe.SizeOf<ObjectWrapper>());
     }
 
@@ -565,40 +557,13 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetStartIndex()
     {
-        uint mixedStripe = s_threadStripe;
-        if (mixedStripe == 0)
-        {
-            mixedStripe = AssignThreadStripe();
-        }
-
-        return GetAffinityIndexFromMixed(mixedStripe);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static uint AssignThreadStripe()
-    {
-        uint ordinal;
-        do
-        {
-            ordinal = unchecked((uint)Interlocked.Increment(ref s_nextThreadStripe));
-        }
-        while (ordinal == 0);
-
-        uint mixedStripe = MixStripe(ordinal);
-        s_threadStripe = mixedStripe;
-        return mixedStripe;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static uint MixStripe(uint ordinal)
-    {
-        return unchecked(ordinal * StripeHashMultiplier);
+        return GetAffinityIndexFromMixed(ThreadAffinity.MixedStripe);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal int GetAffinityIndex(uint ordinal)
     {
-        return GetAffinityIndexFromMixed(MixStripe(ordinal));
+        return GetAffinityIndexFromMixed(ThreadAffinity.MixStripe(ordinal));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

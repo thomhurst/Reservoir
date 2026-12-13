@@ -5,7 +5,9 @@ description: Choose and safely use pooled CancellationTokenSource instances.
 
 # Cancellation token pooling
 
-`CancellationTokenSourcePool` reuses sources that finish without being canceled. It removes their timers and registrations before reuse, eliminating the allocations normally made by `CancellationTokenSource`, `CancelAfter`, and `CancellationToken.Register`.
+`CancellationTokenSourcePool` avoids allocating a new source when it can rent one that was successfully reset and retained. A pool miss allocates a new source. On runtimes without `TryReset()`, the pool discards every returned source.
+
+A successful reset disarms the timer and removes callback registrations. Reusing their internal storage can reduce allocations, but `CancelAfter` and `CancellationToken.Register` can still allocate.
 
 ## Choose the fastest method
 
@@ -13,12 +15,12 @@ Use the method that matches the source's lifetime:
 
 | Scenario | Recommended method | Why |
 | --- | --- | --- |
-| Synchronous scope | `CancellationTokenSourcePool.Shared.RentScoped()` | Fastest pooled method; stack-only lease guarantees return. |
+| Synchronous scope | `CancellationTokenSourcePool.Shared.RentScoped()` | Fastest pooled method. `using` disposes the stack-only lease at scope exit. |
 | Scope crosses `await` | `CancellationTokenSourcePool.Shared.Rent()` | Source can cross the async boundary and returns itself when disposed. |
 | Caller cancellation plus a timeout | `CancellationTokenSourcePool.Shared.RentLinked(callerToken)` | Links one upstream token without allocating a BCL linked source. |
 | Source usually cancels | `new CancellationTokenSource()` | A canceled source cannot be reused, so pooling adds overhead. |
 | No timer or registration, allocation is acceptable | `new CancellationTokenSource()` | Lowest raw latency for a trivial source. |
-| Repeated timers or registrations | Pool | Reuses their internal storage and avoids steady-state allocations. |
+| Repeated timers or registrations | Pool | A warm pool can reuse timer and registration storage. |
 
 `RentScoped()` is the most performant **pooled** API. It is intended for synchronous scopes and cannot live across an `await`. `Rent()` is the correct pooled API for async work. Plain construction remains faster when measuring only creation and disposal, but allocates on every operation.
 
@@ -78,10 +80,16 @@ source.CancelAfter(TimeSpan.FromSeconds(5));
 RunSynchronousWork(source.Token);
 ```
 
-The lease owns the source. Do not also dispose `source`. `RentScoped()` returns a stack-only
-`Lease`, so it also prevents the rental from escaping to the heap. Scoped rentals return to the
-same bounded store as manual rentals. `Clear()` and `Dispose()` permanently dispose retained
-sources.
+Only the `Lease` is stack-only. At the end of the scope, `using` calls `lease.Dispose()` to return
+the source to the pool. Do not dispose `source` yourself.
+
+The compiler allows you to store the source in a field. Keep every reference obtained through
+`lease.Value` or the `out` parameter within the rental lifetime. Finish all work that uses the
+source or its token before the lease is disposed. A stale reference could cancel another
+renter's work.
+
+Scoped rentals return to the same bounded store as manual rentals. `Clear()` and `Dispose()`
+permanently dispose retained sources.
 
 ## What can be reused
 

@@ -54,6 +54,7 @@ public class CleanupCallbackTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task ConcurrentScopedRentalsAndClearsPreserveExclusiveOwnership()
     {
         using var pool = new ObjectPool<Item, Policy>(default, 4);
@@ -63,6 +64,7 @@ public class CleanupCallbackTests
             {
                 for (int i = 0; i < 50_000; i++)
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     token.ThrowIfCancellationRequested();
                     using PooledLease<Item, Policy> lease = pool.RentScoped();
                     Item item = lease.Value;
@@ -88,6 +90,7 @@ public class CleanupCallbackTests
             {
                 while (!token.IsCancellationRequested)
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     pool.Clear();
                 }
             });
@@ -121,6 +124,7 @@ public class CleanupCallbackTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(false, false)]
     [Arguments(false, true)]
     [Arguments(true, false)]
@@ -164,6 +168,53 @@ public class CleanupCallbackTests
         }
 
         await Assert.That(observed).IsSameReferenceAs(failure);
+        await Assert.That(items.All(item => item.DestroyCount == 1)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(4, false)]
+    [Arguments(4, true)]
+    [Arguments(65, false)]
+    [Arguments(65, true)]
+    public async Task CleanupRethrowsFirstDestroyFailureAfterDrainingAllItems(int capacity, bool dispose)
+    {
+        using var pool = new ObjectPool<Item, Policy>(default, capacity);
+        Item[] items = [pool.Rent(), pool.Rent(), pool.Rent()];
+        var failures = new List<InvalidOperationException>();
+
+        foreach (Item item in items)
+        {
+            item.OnDestroy = () =>
+            {
+                var failure = new InvalidOperationException($"Destroy call {failures.Count + 1} failed.");
+                failures.Add(failure);
+                throw failure;
+            };
+
+            pool.Return(item);
+        }
+
+        Action cleanup = dispose ? pool.Dispose : pool.Clear;
+        InvalidOperationException? observed = await Assert.That(cleanup).Throws<InvalidOperationException>();
+
+        await Assert.That(failures.Count).IsEqualTo(items.Length);
+        await Assert.That(observed).IsSameReferenceAs(failures[0]);
+        await Assert.That(items.All(item => item.DestroyCount == 1)).IsTrue();
+
+        if (dispose)
+        {
+            await Assert.That(() => pool.Rent()).Throws<ObjectDisposedException>();
+        }
+        else
+        {
+            Item next = pool.Rent();
+            await Assert.That(next.DestroyCount).IsEqualTo(0);
+            pool.Return(next);
+            pool.Clear();
+            await Assert.That(next.DestroyCount).IsEqualTo(1);
+        }
+
+        pool.Dispose();
         await Assert.That(items.All(item => item.DestroyCount == 1)).IsTrue();
     }
 

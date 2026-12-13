@@ -97,7 +97,11 @@ var factoryPool = new ObjectPool<Buffer>(() => new Buffer(), maxCapacity: 32);
 var policyPool = new ObjectPool<Buffer>(new RuntimeBufferPolicy(), maxCapacity: 32);
 ```
 
-The factory overload retains every returned object after no-op reset. It still disposes discarded `IDisposable` instances. The interface-policy overload delegates creation, reset, and destruction to `IPooledObjectPolicy<T>`.
+With the factory overload, `TryReset` always returns `true` and leaves the object's contents unchanged. The next renter may see data from the previous rental.
+
+`Return` transfers ownership to the pool. A full pool can discard the returned object, and a disposed pool always discards it. The factory overload calls `Dispose()` on every discarded object that implements `IDisposable`. Do not dispose the object yourself after returning it.
+
+The interface-policy overload delegates creation, reset, and destruction to `IPooledObjectPolicy<T>`.
 
 Use this overload for class policies selected at runtime. Passing a struct policy to
 `ObjectPool<T>` boxes it once and keeps `Create`, `TryReset`, and `Destroy` behind interface

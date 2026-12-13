@@ -32,7 +32,7 @@ public class SmallPoolScanTests
     {
         // The cursor is shared by every small pool, so it can hold a slot of a larger pool,
         // a slot of this one, or the unset value; each must still scan every retained slot.
-        int previous = SmallPoolScanCursor.Value;
+        int previous = ThreadAffinity.LastSmallRentSlot;
         int destroyed = 0;
         int cursors = 0;
         try
@@ -41,7 +41,7 @@ public class SmallPoolScanTests
             {
                 for (int home = 0; home < capacity; home++)
                 {
-                    SmallPoolScanCursor.Value = value;
+                    ThreadAffinity.LastSmallRentSlot = value;
                     destroyed += VerifyHomeSlot(capacity, home);
                 }
 
@@ -50,7 +50,7 @@ public class SmallPoolScanTests
         }
         finally
         {
-            SmallPoolScanCursor.Value = previous;
+            ThreadAffinity.LastSmallRentSlot = previous;
         }
 
         await Assert.That(destroyed).IsEqualTo(cursors * capacity * (capacity + 1));
@@ -68,10 +68,10 @@ public class SmallPoolScanTests
         // thread rents from an empty home. The cursor must name that remote slot, so the next slow
         // rent probes it first even after a slow return.
         using var pool = new ObjectPool<Item, Policy>(maxCapacity: capacity);
-        FieldInfo affinity = typeof(ObjectPool<Item, Policy>)
-            .GetField("s_threadStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo affinity = typeof(ThreadAffinity)
+            .GetField("s_mixedStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
         object? previousStripe = affinity.GetValue(null);
-        int previousCursor = SmallPoolScanCursor.Value;
+        int previousCursor = ThreadAffinity.LastSmallRentSlot;
         var rentCursors = new List<int>();
         var rented = new List<Item>();
         var returned = new List<Item>();
@@ -79,7 +79,7 @@ public class SmallPoolScanTests
         int homeOccupant;
         try
         {
-            SmallPoolScanCursor.Value = 0;
+            ThreadAffinity.LastSmallRentSlot = 0;
             for (int round = 0; round < 3; round++)
             {
                 var handedOff = new Item();
@@ -88,7 +88,7 @@ public class SmallPoolScanTests
                 pool.Return(handedOff);
                 affinity.SetValue(null, StripeFor(pool, home));
                 rented.Add(pool.Rent());
-                rentCursors.Add(SmallPoolScanCursor.Value);
+                rentCursors.Add(ThreadAffinity.LastSmallRentSlot);
             }
 
             // Displacing a home occupant must leave the remote rent hint intact.
@@ -100,13 +100,13 @@ public class SmallPoolScanTests
             pool.Return(new Item());
             affinity.SetValue(null, StripeFor(pool, home));
             pool.Return(second);
-            returnCursor = SmallPoolScanCursor.Value;
+            returnCursor = ThreadAffinity.LastSmallRentSlot;
             homeOccupant = ReferenceEquals(pool.Rent(), second) ? 1 : 0;
         }
         finally
         {
             affinity.SetValue(null, previousStripe);
-            SmallPoolScanCursor.Value = previousCursor;
+            ThreadAffinity.LastSmallRentSlot = previousCursor;
         }
 
         int remoteIndex = SlotIndex(remote);
@@ -131,23 +131,17 @@ public class SmallPoolScanTests
             ordinal++;
         }
 
-        return ObjectPool<Item, Policy>.MixStripe(ordinal);
+        return ThreadAffinity.MixStripe(ordinal);
     }
 
     private static int VerifyHomeSlot(int capacity, int home)
     {
         using var pool = new ObjectPool<Item, Policy>(maxCapacity: capacity);
-        FieldInfo affinity = typeof(ObjectPool<Item, Policy>)
-            .GetField("s_threadStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo affinity = typeof(ThreadAffinity)
+            .GetField("s_mixedStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
         object? previous = affinity.GetValue(null);
-        // Ordinal zero would mix to the unassigned marker, so start at one as threads do.
-        uint ordinal = 1;
-        while (pool.GetAffinityIndex(ordinal) != home)
-        {
-            ordinal++;
-        }
+        affinity.SetValue(null, StripeFor(pool, home));
 
-        affinity.SetValue(null, ObjectPool<Item, Policy>.MixStripe(ordinal));
         try
         {
             var items = new Item[capacity + 1];

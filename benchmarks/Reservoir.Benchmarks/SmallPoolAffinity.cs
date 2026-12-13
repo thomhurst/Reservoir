@@ -7,7 +7,8 @@ namespace Reservoir.Benchmarks;
 /// The pool caches each thread's stripe already mixed from its one-based ordinal, so writing a
 /// raw ordinal would land threads on unintended slots. The comparison workflow compiles the
 /// candidate's benchmarks against the baseline library, so the field and the mixing function are
-/// found through reflection instead of being referenced directly.
+/// found through reflection instead of being referenced directly: on the shared non-generic
+/// <c>ThreadAffinity</c> holder first, then on the closed pool type that older library builds use.
 /// </remarks>
 internal sealed class SmallPoolAffinity
 {
@@ -16,12 +17,15 @@ internal sealed class SmallPoolAffinity
     private readonly FieldInfo _stripe;
     private readonly MethodInfo _mixStripe;
 
-    /// <summary>Finds the thread-static stripe field and its mixing function on a closed pool type.</summary>
+    /// <summary>Finds the thread-static stripe field and its mixing function for a closed pool type.</summary>
     internal SmallPoolAffinity(Type poolType)
     {
-        _stripe = poolType.GetField("s_threadStripe", StaticMembers)
+        Type? shared = poolType.Assembly.GetType("Reservoir.ThreadAffinity");
+        _stripe = shared?.GetField("s_mixedStripe", StaticMembers)
+            ?? poolType.GetField("s_threadStripe", StaticMembers)
             ?? throw new InvalidOperationException($"{poolType} has no thread stripe field.");
-        _mixStripe = poolType.GetMethod("MixStripe", StaticMembers, null, [typeof(uint)], null)
+        _mixStripe = shared?.GetMethod("MixStripe", StaticMembers, null, [typeof(uint)], null)
+            ?? poolType.GetMethod("MixStripe", StaticMembers, null, [typeof(uint)], null)
             ?? throw new InvalidOperationException($"{poolType} has no stripe mixing function.");
         if (_mixStripe.ReturnType != _stripe.FieldType)
         {

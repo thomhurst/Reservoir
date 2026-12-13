@@ -142,6 +142,7 @@ public class StripedObjectStoreTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task ConcurrentPushPopStressPreservesOwnershipAcrossFullAndEmptyTransitions()
     {
         const int WorkerCount = 8;
@@ -176,11 +177,13 @@ public class StripedObjectStoreTests
 
         await ConcurrentTestWorkers.RunAsync(workers.Append(token =>
         {
+            ConcurrentTestWorkers.Checkpoint();
             start.SignalAndWait(token);
             var overflow = new StoreItem(-1);
 
             for (int iteration = 0; iteration < Iterations; iteration++)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 phase.SignalAndWait(token);
                 if (store.TryPush(overflow))
                 {
@@ -191,7 +194,9 @@ public class StripedObjectStoreTests
                     }
                 }
 
+                ConcurrentTestWorkers.Checkpoint();
                 phase.SignalAndWait(token);
+                ConcurrentTestWorkers.Checkpoint();
                 phase.SignalAndWait(token);
                 if (store.TryPop(out StoreItem? unexpected))
                 {
@@ -199,6 +204,7 @@ public class StripedObjectStoreTests
                     overflow = unexpected!;
                 }
 
+                ConcurrentTestWorkers.Checkpoint();
                 phase.SignalAndWait(token);
             }
         }));
@@ -227,6 +233,7 @@ public class StripedObjectStoreTests
             heldItems,
             0,
             itemsPerWorker);
+        ConcurrentTestWorkers.Checkpoint();
         start.SignalAndWait(token);
 
         for (int iteration = 0; iteration < iterations; iteration++)
@@ -240,12 +247,15 @@ public class StripedObjectStoreTests
 
                 while (!store.TryPush(item))
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     token.ThrowIfCancellationRequested();
                     Thread.Yield();
                 }
             }
 
+            ConcurrentTestWorkers.Checkpoint();
             phase.SignalAndWait(token);
+            ConcurrentTestWorkers.Checkpoint();
             phase.SignalAndWait(token);
 
             for (int i = 0; i < heldItems.Length; i++)
@@ -253,6 +263,7 @@ public class StripedObjectStoreTests
                 StoreItem? item;
                 while (!store.TryPop(out item))
                 {
+                    ConcurrentTestWorkers.Checkpoint();
                     token.ThrowIfCancellationRequested();
                     Thread.Yield();
                 }
@@ -265,7 +276,9 @@ public class StripedObjectStoreTests
                 heldItems[i] = item;
             }
 
+            ConcurrentTestWorkers.Checkpoint();
             phase.SignalAndWait(token);
+            ConcurrentTestWorkers.Checkpoint();
             phase.SignalAndWait(token);
         }
 

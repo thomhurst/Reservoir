@@ -86,6 +86,52 @@ public class CollectionPoolTests
     }
 
     [Test]
+    public async Task DictionaryPoolRejectsEqualButDistinctComparer()
+    {
+        var configured = new OrdinalComparer();
+        var other = new OrdinalComparer();
+
+        await Assert.That(other).IsNotSameReferenceAs(configured);
+        await Assert.That(other).IsEqualTo(configured);
+
+        var pool = new DictionaryPool<string, int>(configured, maxRetainedCapacity: 16, maxCapacity: 1);
+        var incompatible = new Dictionary<string, int>(other) { ["key"] = 42 };
+
+        pool.Return(incompatible);
+        Dictionary<string, int> rented = pool.Rent();
+
+        await Assert.That(rented).IsNotSameReferenceAs(incompatible);
+        await Assert.That(rented.Comparer).IsSameReferenceAs(configured);
+
+        pool.Return(rented);
+
+        await Assert.That(pool.Rent()).IsSameReferenceAs(rented);
+    }
+
+    [Test]
+    public async Task HashSetPoolRejectsEqualButDistinctComparer()
+    {
+        var configured = new OrdinalComparer();
+        var other = new OrdinalComparer();
+
+        await Assert.That(other).IsNotSameReferenceAs(configured);
+        await Assert.That(other).IsEqualTo(configured);
+
+        var pool = new HashSetPool<string>(configured, maxRetainedCapacity: 16, maxCapacity: 1);
+        var incompatible = new HashSet<string>(other) { "value" };
+
+        pool.Return(incompatible);
+        HashSet<string> rented = pool.Rent();
+
+        await Assert.That(rented).IsNotSameReferenceAs(incompatible);
+        await Assert.That(rented.Comparer).IsSameReferenceAs(configured);
+
+        pool.Return(rented);
+
+        await Assert.That(pool.Rent()).IsSameReferenceAs(rented);
+    }
+
+    [Test]
     public async Task StackPoolClearsAndReusesStack()
     {
         var pool = new StackPool<int>(maxRetainedCapacity: 16, maxCapacity: 1);
@@ -437,14 +483,84 @@ public class CollectionPoolTests
     }
 
     [Test]
+    [Arguments("dictionary")]
+    [Arguments("hash-set")]
+    [Arguments("stack")]
+    [Arguments("queue")]
+    public async Task InstancesOneOverCapacityLimitAreDiscarded(string poolType)
+    {
+        // Each limit is one below the capacity the collection reaches after EnsureCapacity(8), so
+        // the retained-capacity check must read the real backing capacity to reject it.
+        object returned;
+        object rented;
+        int count;
+
+        switch (poolType)
+        {
+            case "dictionary":
+                var dictionaryPool = new DictionaryPool<int, int>(new Dictionary<int, int>().EnsureCapacity(8) - 1, 1);
+                Dictionary<int, int> dictionary = dictionaryPool.Rent();
+                dictionary.EnsureCapacity(8);
+                dictionary.Add(1, 1);
+                dictionaryPool.Return(dictionary);
+                returned = dictionary;
+                count = dictionary.Count;
+                rented = dictionaryPool.Rent();
+                break;
+            case "hash-set":
+                var setPool = new HashSetPool<int>(new HashSet<int>().EnsureCapacity(8) - 1, 1);
+                HashSet<int> set = setPool.Rent();
+                set.EnsureCapacity(8);
+                set.Add(1);
+                setPool.Return(set);
+                returned = set;
+                count = set.Count;
+                rented = setPool.Rent();
+                break;
+            case "stack":
+                var stackPool = new StackPool<int>(new Stack<int>().EnsureCapacity(8) - 1, 1);
+                Stack<int> stack = stackPool.Rent();
+                stack.EnsureCapacity(8);
+                stack.Push(1);
+                stackPool.Return(stack);
+                returned = stack;
+                count = stack.Count;
+                rented = stackPool.Rent();
+                break;
+            case "queue":
+                var queuePool = new QueuePool<int>(new Queue<int>().EnsureCapacity(8) - 1, 1);
+                Queue<int> queue = queuePool.Rent();
+                queue.EnsureCapacity(8);
+                queue.Enqueue(1);
+                queuePool.Return(queue);
+                returned = queue;
+                count = queue.Count;
+                rented = queuePool.Rent();
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(poolType));
+        }
+
+        await Assert.That(rented).IsNotSameReferenceAs(returned);
+        await Assert.That(count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ReturningNullThrows()
     {
-        await Assert.That(() => new ListPool<int>().Return(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new DictionaryPool<int, int>().Return(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new HashSetPool<int>().Return(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new StackPool<int>().Return(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new QueuePool<int>().Return(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new StringBuilderPool().Return(null!)).Throws<ArgumentNullException>();
+        await AssertNullParameter(() => new ListPool<int>().Return(null!), "list");
+        await AssertNullParameter(() => new DictionaryPool<int, int>().Return(null!), "dictionary");
+        await AssertNullParameter(() => new HashSetPool<int>().Return(null!), "set");
+        await AssertNullParameter(() => new StackPool<int>().Return(null!), "stack");
+        await AssertNullParameter(() => new QueuePool<int>().Return(null!), "queue");
+        await AssertNullParameter(() => new StringBuilderPool().Return(null!), "builder");
+
+        static async Task AssertNullParameter(Action action, string expectedName)
+        {
+            ArgumentNullException? error = await Assert.That(action).Throws<ArgumentNullException>();
+
+            await Assert.That(error?.ParamName).IsEqualTo(expectedName);
+        }
     }
 
     [Test]
@@ -456,5 +572,18 @@ public class CollectionPoolTests
         await Assert.That(new StackPool<int>(16, 3).MaximumRetained).IsEqualTo(3);
         await Assert.That(new QueuePool<int>(16, 3).MaximumRetained).IsEqualTo(3);
         await Assert.That(new StringBuilderPool(16, 3).MaximumRetained).IsEqualTo(3);
+    }
+
+    private sealed record OrdinalComparer : IEqualityComparer<string>
+    {
+        public bool Equals(string? x, string? y)
+        {
+            return StringComparer.Ordinal.Equals(x, y);
+        }
+
+        public int GetHashCode(string obj)
+        {
+            return StringComparer.Ordinal.GetHashCode(obj);
+        }
     }
 }

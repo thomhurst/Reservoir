@@ -154,6 +154,91 @@ public class NestedScopedLeaseTests
         await Assert.That(active.Count).IsEqualTo(0);
     }
 
+    [Test]
+    [Arguments(2)]
+    [Arguments(32)]
+    public async Task WarmMixedTypeLeasesRunWithoutAllocatingOrCrossingOwnership(int depth)
+    {
+        using var markers = new ObjectPool<Marker, Policy>(maxCapacity: 64);
+        using var others = new ObjectPool<OtherMarker, OtherPolicy>(maxCapacity: 64);
+        var active = new HashSet<object>(64);
+        for (int i = 0; i < 100; i++)
+        {
+            RentMixed(markers, others, active, depth);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            RentMixed(markers, others, active, depth);
+        }
+
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(allocated).IsEqualTo(0);
+        await Assert.That(active.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task OutOfOrderReleaseAcrossTypesInvalidatesOnlyTheReleasedLease()
+    {
+        var first = new ScopedPoolLease<Marker>(new Marker());
+        var second = new ScopedPoolLease<OtherMarker>(new OtherMarker());
+        var third = new ScopedPoolLease<Marker>(new Marker());
+        ScopedPoolLease<OtherMarker> stale = second;
+        Marker firstValue = first.Value;
+        Marker thirdValue = third.Value;
+
+        bool releasedSecond = second.TryRelease(out _);
+        var replacement = new ScopedPoolLease<Marker>(new Marker());
+        bool staleReleased = stale.TryRelease(out _);
+        bool ownersUnchanged = ReferenceEquals(first.Value, firstValue)
+            && ReferenceEquals(third.Value, thirdValue);
+        bool releasedFirst = first.TryRelease(out _);
+        bool releasedReplacement = replacement.TryRelease(out _);
+        bool releasedThird = third.TryRelease(out _);
+
+        await Assert.That(releasedFirst && releasedSecond && releasedThird && releasedReplacement).IsTrue();
+        await Assert.That(staleReleased).IsFalse();
+        await Assert.That(ownersUnchanged).IsTrue();
+    }
+
+    private static void RentMixed(
+        ObjectPool<Marker, Policy> markers,
+        ObjectPool<OtherMarker, OtherPolicy> others,
+        HashSet<object> active,
+        int depth)
+    {
+        using PooledLease<Marker, Policy> lease = markers.RentScoped(out Marker item);
+        if (!active.Add(item))
+        {
+            throw new InvalidOperationException("Two active leases own the same object.");
+        }
+
+        if (depth > 1)
+        {
+            using PooledLease<OtherMarker, OtherPolicy> other = others.RentScoped(out OtherMarker otherItem);
+            if (!active.Add(otherItem))
+            {
+                throw new InvalidOperationException("Two active leases own the same object.");
+            }
+
+            RentMixed(markers, others, active, depth - 2);
+            if (!ReferenceEquals(other.Value, otherItem))
+            {
+                throw new InvalidOperationException("A nested rental of another type invalidated an active lease.");
+            }
+
+            active.Remove(otherItem);
+        }
+
+        if (!ReferenceEquals(lease.Value, item))
+        {
+            throw new InvalidOperationException("A nested rental of another type invalidated an active lease.");
+        }
+
+        active.Remove(item);
+    }
+
     private static void RentAcrossPools(
         ObjectPool<Marker, Policy> firstPool,
         ObjectPool<Marker, Policy> secondPool,
@@ -195,6 +280,25 @@ public class NestedScopedLeaseTests
     }
 
     private sealed class Marker;
+
+    private sealed class OtherMarker;
+
+    private readonly struct OtherPolicy : IPooledObjectPolicy<OtherMarker>, INonThrowingResetPolicy
+    {
+        public OtherMarker Create()
+        {
+            return new();
+        }
+
+        public bool TryReset(OtherMarker obj)
+        {
+            return true;
+        }
+
+        public void Destroy(OtherMarker obj)
+        {
+        }
+    }
 
     private readonly struct Policy : IPooledObjectPolicy<Marker>, INonThrowingResetPolicy
     {

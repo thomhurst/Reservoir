@@ -74,7 +74,13 @@ A builder is retained only when `Capacity <= MaximumRetainedCapacity` and `MaxCa
 
 `maxCapacity` controls how many empty instances stay cached. `maxRetainedCapacity` controls the largest backing store worth caching. Tune the first for peak simultaneous renters and the second for the common collection size, not an exceptional spike.
 
-Specialized collection pools do not own external resources and do not expose `Clear` or `Dispose`. Use a custom `ObjectPool<T,TPolicy>` when lifecycle control is required.
+## Ownership and disposal
+
+Specialized collection pools have no pool-level `Clear()` or `Dispose()`. Use a custom `ObjectPool<T,TPolicy>` if you need to drain or close the pool.
+
+`Return` transfers ownership of the collection to the pool. The pool calls `Dispose()` on discarded collections that implement `IDisposable`, such as an oversized disposable subclass of `List<T>`. It keeps collections cached for reuse without disposing them. Do not dispose a collection after returning it.
+
+Clearing a collection does not dispose its elements. If you own disposable elements, dispose them before returning the collection.
 
 ## Scoped rentals
 

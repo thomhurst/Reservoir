@@ -120,7 +120,7 @@ public sealed class StringBuilderPool
     {
         if (builder is null)
         {
-            throw new ArgumentNullException("obj");
+            throw new ArgumentNullException(nameof(builder));
         }
     }
 

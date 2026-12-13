@@ -208,6 +208,7 @@ public class ObjectPoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(1)]
     [Arguments(32)]
     [Arguments(64)]
@@ -232,9 +233,11 @@ public class ObjectPoolTests
                 StressPoolUntilDisposed(pool, state, start, workerIndex, token));
         Action<CancellationToken> clearer = token =>
         {
+            ConcurrentTestWorkers.Checkpoint();
             start.SignalAndWait(token);
             for (int i = 0; i < ClearCount; i++)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 pool.Clear();
                 Thread.SpinWait(16);
@@ -244,10 +247,14 @@ public class ObjectPoolTests
             // for a complete rent/return, and disposing then ends the test with zero resets.
             // The pool is still usable here and workers cannot exit before Stopping is set,
             // so at least one return — and its reset — must eventually land.
+            // Yield to renters if the first reset is slow on an oversubscribed runner.
+            var spinner = new SpinWait();
+
             while (Volatile.Read(ref state.ResetCount) == 0)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
-                Thread.SpinWait(64);
+                spinner.SpinOnce();
             }
 
             pool.Dispose();
@@ -269,38 +276,25 @@ public class ObjectPoolTests
     public async Task WarmRentAndReturnAllocatesNothing(int capacity)
     {
         const int Iterations = 10_000;
-        const int MaxAttempts = 3;
         var pool = new ObjectPool<PooledItem, CountingPolicy>(maxCapacity: capacity);
         PooledItem warm = pool.Rent();
         pool.Return(warm);
 
-        // One-time runtime work, such as on-stack replacement or a tier-up, can land in any
-        // measured loop and count a few bytes on this thread. A warm-path allocation repeats
-        // on every attempt, so a single clean attempt proves the warm path allocates nothing.
-        long allocated = MeasureWarmRentAndReturnAllocations(pool, Iterations);
-
-        for (int attempt = 1; attempt < MaxAttempts && allocated != 0; attempt++)
-        {
-            allocated = MeasureWarmRentAndReturnAllocations(pool, Iterations);
-        }
-
-        await Assert.That(allocated).IsEqualTo(0);
-    }
-
-    private static long MeasureWarmRentAndReturnAllocations(ObjectPool<PooledItem, CountingPolicy> pool, int iterations)
-    {
         long before = GC.GetAllocatedBytesForCurrentThread();
 
-        for (int i = 0; i < iterations; i++)
+        for (int i = 0; i < Iterations; i++)
         {
             PooledItem item = pool.Rent();
             pool.Return(item);
         }
 
-        return GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        await Assert.That(allocated).IsEqualTo(0);
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task RentReturnStressPreservesOwnershipAndStateAcrossWorkerCounts()
     {
         const int Capacity = 32;
@@ -337,7 +331,12 @@ public class ObjectPoolTests
                 workers.Append(token => start.SignalAndWait(token)));
         }
 
+        // A concurrent scan can pass an empty slot before a worker refills it and
+        // miss that worker's next rent elsewhere. Account for every overflow and
+        // require the quiescent drain to succeed without creating replacements.
+        int createdBeforeDrain = state.CreatedCount;
         var retainedItems = new HashSet<StressItem>();
+
         for (int i = 0; i < Capacity; i++)
         {
             retainedItems.Add(pool.Rent());
@@ -346,12 +345,15 @@ public class ObjectPoolTests
         int expectedResetCount = Capacity + (workerCounts.Sum() * Iterations);
 
         await Assert.That(state.Failures).IsEmpty();
-        await Assert.That(state.CreatedCount).IsEqualTo(Capacity);
+        await Assert.That(state.CreatedCount).IsEqualTo(createdBeforeDrain);
         await Assert.That(state.ResetCount).IsEqualTo(expectedResetCount);
         await Assert.That(retainedItems.Count).IsEqualTo(Capacity);
+        await Assert.That(retainedItems.Any(item => item.Destroyed != 0)).IsFalse();
+        await Assert.That(state.DestroyedCount + retainedItems.Count).IsEqualTo(createdBeforeDrain);
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task LargePoolPreservesOwnershipUnderContention()
     {
         const int Capacity = 256;
@@ -393,6 +395,7 @@ public class ObjectPoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task LargePoolReusesInstanceAcrossThreadHandoffs()
     {
         const int Iterations = 20_000;
@@ -409,9 +412,11 @@ public class ObjectPoolTests
         {
             for (int i = 0; i < Iterations; i++)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 handoff = pool.Rent();
                 rented.Release();
+                ConcurrentTestWorkers.Checkpoint();
                 if (!returned.Wait(TimeSpan.FromSeconds(10), token))
                 {
                     throw new TimeoutException("Return thread did not complete the handoff.");
@@ -424,6 +429,7 @@ public class ObjectPoolTests
             for (int i = 0; i < Iterations; i++)
             {
                 token.ThrowIfCancellationRequested();
+                ConcurrentTestWorkers.Checkpoint();
                 if (!rented.Wait(TimeSpan.FromSeconds(10), token))
                 {
                     throw new TimeoutException("Rent thread did not complete the handoff.");
@@ -441,6 +447,7 @@ public class ObjectPoolTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(1)]
     [Arguments(2)]
     public async Task SmallPoolReusesInstancesAcrossThreadHandoffs(int inFlight)
@@ -462,6 +469,7 @@ public class ObjectPoolTests
         {
             for (int i = 0; i < Iterations; i++)
             {
+                ConcurrentTestWorkers.Checkpoint();
                 token.ThrowIfCancellationRequested();
                 for (int j = 0; j < handoff.Length; j++)
                 {
@@ -476,6 +484,7 @@ public class ObjectPoolTests
                 }
 
                 rented.Release();
+                ConcurrentTestWorkers.Checkpoint();
                 if (!returned.Wait(TimeSpan.FromSeconds(10), token))
                 {
                     throw new TimeoutException("Return thread did not complete the handoff.");
@@ -488,6 +497,7 @@ public class ObjectPoolTests
             for (int i = 0; i < Iterations; i++)
             {
                 token.ThrowIfCancellationRequested();
+                ConcurrentTestWorkers.Checkpoint();
                 if (!rented.Wait(TimeSpan.FromSeconds(10), token))
                 {
                     throw new TimeoutException("Rent thread did not complete the handoff.");
@@ -516,15 +526,22 @@ public class ObjectPoolTests
         int iterations,
         CancellationToken token)
     {
+        ConcurrentTestWorkers.Checkpoint();
         start.SignalAndWait(token);
 
         for (int iteration = 0; iteration < iterations; iteration++)
         {
+            ConcurrentTestWorkers.Checkpoint();
             token.ThrowIfCancellationRequested();
             StressItem item = pool.Rent();
             if (Interlocked.Exchange(ref item.InUse, 1) != 0)
             {
                 state.RecordFailure($"Item {item.Id} was rented concurrently.");
+            }
+
+            if (Volatile.Read(ref item.Destroyed) != 0)
+            {
+                state.RecordFailure($"Item {item.Id} was rented after destruction.");
             }
 
             if (item.Value != 0 || item.ValueComplement != 0)
@@ -547,11 +564,13 @@ public class ObjectPoolTests
         int workerIndex,
         CancellationToken token)
     {
+        ConcurrentTestWorkers.Checkpoint();
         start.SignalAndWait(token);
         int iteration = 0;
 
         while (Volatile.Read(ref state.Stopping) == 0)
         {
+            ConcurrentTestWorkers.Checkpoint();
             token.ThrowIfCancellationRequested();
             StressItem item;
             try
@@ -594,6 +613,7 @@ public class ObjectPoolTests
             get;
         } = id;
         internal int InUse;
+        internal int Destroyed;
         internal long Value;
         internal long ValueComplement;
     }
@@ -609,6 +629,7 @@ public class ObjectPoolTests
         } = new();
         internal int CreatedCount;
         internal int ResetCount;
+        internal int DestroyedCount;
         internal int Stopping;
 
         internal void RecordFailure(string message)
@@ -624,6 +645,12 @@ public class ObjectPoolTests
     {
         public void Destroy(StressItem obj)
         {
+            if (Interlocked.Exchange(ref obj.Destroyed, 1) != 0)
+            {
+                state.RecordFailure($"Item {obj.Id} was destroyed twice.");
+            }
+
+            Interlocked.Increment(ref state.DestroyedCount);
         }
 
         public StressItem Create()

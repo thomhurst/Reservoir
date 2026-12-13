@@ -3,6 +3,7 @@ namespace Reservoir.Tests;
 public class ConcurrentTestWorkersTests
 {
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(false)]
     [Arguments(true)]
     public async Task RenterFailureStopsAndJoinsClearerAndOtherRenters(bool cleanupThrows)
@@ -59,6 +60,7 @@ public class ConcurrentTestWorkersTests
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task CleanupTimeoutReportsBothFailuresAndPreservesOriginalStack()
     {
         using var started = new Barrier(2);
@@ -79,6 +81,7 @@ public class ConcurrentTestWorkersTests
             ], token =>
             {
                 blockedThread = Thread.CurrentThread;
+                ConcurrentTestWorkers.Checkpoint();
                 started.SignalAndWait(token);
                 // Deliberately ignore cancellation to exercise the hard cleanup deadline.
                 // The test releases and joins this owned thread in finally.
@@ -102,32 +105,52 @@ public class ConcurrentTestWorkersTests
         await Assert.That(aggregate.InnerExceptions[0]).IsSameReferenceAs(original);
         await Assert.That(original.StackTrace).Contains(nameof(CleanupTimeoutReportsBothFailuresAndPreservesOriginalStack));
         await Assert.That(aggregate.InnerExceptions[1]).IsTypeOf<TimeoutException>();
+        string message = aggregate.InnerExceptions[1].Message;
+        await Assert.That(message).Contains("cleanup");
+        await Assert.That(message).Contains("background: running");
+        await Assert.That(message).Contains("foreground[0]: failed");
+        await Assert.That(message).Contains("checkpoints=1, last=ConcurrentTestWorkersTests.cs:");
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task DeadlineCancelsAndJoinsBarrierWaiters()
     {
         using var barrier = new Barrier(2);
         int exited = 0;
-        await Assert.That(() => ConcurrentTestWorkers.RunAsync(
-        [
-            token =>
-            {
-                try
+        Exception? observed = null;
+        try
+        {
+            await ConcurrentTestWorkers.RunAsync(
+            [
+                token =>
                 {
-                    barrier.SignalAndWait(token);
+                    try
+                    {
+                        ConcurrentTestWorkers.Checkpoint();
+                        barrier.SignalAndWait(token);
+                    }
+                    finally
+                    {
+                        Interlocked.Increment(ref exited);
+                    }
                 }
-                finally
-                {
-                    Interlocked.Increment(ref exited);
-                }
-            }
-        ], timeout: TimeSpan.FromMilliseconds(100))).Throws<TimeoutException>();
+            ], timeout: TimeSpan.FromMilliseconds(100));
+        }
+        catch (TimeoutException exception)
+        {
+            observed = exception;
+        }
+
+        await Assert.That(observed).IsNotNull();
+        await Assert.That(observed!.Message).Contains("foreground[0]:");
+        await Assert.That(observed.Message).Contains("thread=");
 
         await Assert.That(exited).IsEqualTo(1);
     }
 
     [Test]
+    [ParallelLimiter<ConcurrentWorkerLimit>]
     public async Task SuccessfulRentersStopAndJoinClearer()
     {
         using var started = new Barrier(2);
