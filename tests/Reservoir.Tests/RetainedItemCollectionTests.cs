@@ -77,6 +77,21 @@ public class RetainedItemCollectionTests
     }
 
     [Test]
+    public async Task LocallyCanceledLinkedSourceIsCollectibleWhileUpstreamRemainsAlive()
+    {
+        using var pool = new CancellationTokenSourcePool(1);
+        using var upstream = new CancellationTokenSource();
+        WeakReference<CancellationTokenSource> source = SeedCanceledLinkedSource(pool, upstream);
+
+        bool alive = CollectAndCheck(source);
+        GC.KeepAlive(pool);
+        GC.KeepAlive(upstream);
+
+        await Assert.That(alive).IsFalse();
+        await Assert.That(upstream.IsCancellationRequested).IsFalse();
+    }
+
+    [Test]
     [ParallelLimiter<ConcurrentWorkerLimit>]
     [Arguments(false)]
     [Arguments(true)]
@@ -283,6 +298,16 @@ public class RetainedItemCollectionTests
     {
         using CancellationTokenSourcePool.Lease lease = pool.RentScoped();
         return new WeakReference<CancellationTokenSource>(lease.Value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<CancellationTokenSource> SeedCanceledLinkedSource(
+        CancellationTokenSourcePool pool,
+        CancellationTokenSource upstream)
+    {
+        using CancellationTokenSource source = pool.RentLinked(upstream.Token);
+        source.Cancel();
+        return new WeakReference<CancellationTokenSource>(source);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
