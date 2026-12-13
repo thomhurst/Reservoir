@@ -280,6 +280,10 @@ public class ObjectPoolTests
         PooledItem warm = pool.Rent();
         pool.Return(warm);
 
+        // The first rent creates an item. Exercise reuse too so Mutato records coverage
+        // for the successful rent before we measure allocations.
+        pool.Return(pool.Rent());
+
         long before = GC.GetAllocatedBytesForCurrentThread();
 
         for (int i = 0; i < Iterations; i++)
