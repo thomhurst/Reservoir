@@ -295,14 +295,14 @@ public class CollectionRetentionTests
         const int CapacityLimit = 4096;
         var pool = new StringBuilderPool(maxRetainedCapacity: CapacityLimit, maxCapacity: 1);
 
-        (StringBuilder original, int initialCapacity, int grownCapacity) = UseBuilder(manualFirst, builder =>
+        (StringBuilder original, int initialCapacity, int grownCapacity) = UseBuilder(pool, manualFirst, builder =>
         {
             int initialCapacity = builder.Capacity;
             builder.Append('a', initialCapacity).Append('b');
             return (builder, initialCapacity, grownCapacity: builder.Capacity);
         });
 
-        (StringBuilder reused, int length, int capacity, string text) = UseBuilder(!manualFirst, builder =>
+        (StringBuilder reused, int length, int capacity, string text) = UseBuilder(pool, !manualFirst, builder =>
         {
             int length = builder.Length;
             int capacity = builder.Capacity;
@@ -316,25 +316,65 @@ public class CollectionRetentionTests
         await Assert.That(length).IsEqualTo(0);
         await Assert.That(capacity).IsLessThanOrEqualTo(CapacityLimit);
         await Assert.That(text).IsEqualTo("fresh");
+    }
 
-        T UseBuilder<T>(bool manual, Func<StringBuilder, T> use)
+    [Test]
+    [Arguments(true, 32)]
+    [Arguments(true, 33)]
+    [Arguments(false, 32)]
+    [Arguments(false, 33)]
+    public async Task TruncatedStringBuilderRetentionUsesCapacityAtReturnAsync(bool manualFirst, int targetCapacity)
+    {
+        const int CapacityLimit = 32;
+        var pool = new StringBuilderPool(maxRetainedCapacity: CapacityLimit, maxCapacity: 1);
+
+        (StringBuilder original, int length, int capacity) = UseBuilder(pool, manualFirst, builder =>
         {
-            if (!manual)
-            {
-                using StringBuilderPool.Lease lease = pool.RentScoped(out StringBuilder scoped);
-                return use(scoped);
-            }
+            builder.Append('x', 128);
+            builder.Length = 4;
+            builder.Capacity = targetCapacity;
 
-            StringBuilder builder = pool.Rent();
+            return (builder, builder.Length, builder.Capacity);
+        });
 
-            try
-            {
-                return use(builder);
-            }
-            finally
-            {
-                pool.Return(builder);
-            }
+        (StringBuilder next, int initialLength, string text) = UseBuilder(pool, !manualFirst, builder =>
+        {
+            int initialLength = builder.Length;
+            return (builder, initialLength, builder.Append("fresh").ToString());
+        });
+
+        await Assert.That(length).IsEqualTo(4);
+        await Assert.That(capacity).IsEqualTo(targetCapacity);
+        await Assert.That(initialLength).IsEqualTo(0);
+        await Assert.That(text).IsEqualTo("fresh");
+
+        if (targetCapacity == CapacityLimit)
+        {
+            await Assert.That(next).IsSameReferenceAs(original);
+        }
+        else
+        {
+            await Assert.That(next).IsNotSameReferenceAs(original);
+        }
+    }
+
+    private static T UseBuilder<T>(StringBuilderPool pool, bool manual, Func<StringBuilder, T> use)
+    {
+        if (!manual)
+        {
+            using StringBuilderPool.Lease lease = pool.RentScoped(out StringBuilder scoped);
+            return use(scoped);
+        }
+
+        StringBuilder builder = pool.Rent();
+
+        try
+        {
+            return use(builder);
+        }
+        finally
+        {
+            pool.Return(builder);
         }
     }
 
