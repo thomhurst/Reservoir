@@ -20,6 +20,70 @@ public class CollectionRetentionTests
     }
 
     [Test]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    public async Task ListRetentionUsesCapacityAtReturnAsync(bool manualFirst, bool trim)
+    {
+        const int CapacityLimit = 16;
+        var pool = new ListPool<int>(maxRetainedCapacity: CapacityLimit, maxCapacity: 1);
+
+        (List<int> original, int capacity, int count) = UseList(manualFirst, list =>
+        {
+            for (int i = 0; i < 64; i++)
+            {
+                list.Add(i);
+            }
+
+            list.RemoveRange(4, 60);
+
+            if (trim)
+            {
+                list.TrimExcess();
+            }
+
+            return (list, list.Capacity, list.Count);
+        });
+
+        (List<int> next, int initialCount) = UseList(!manualFirst, list => (list, list.Count));
+
+        await Assert.That(count).IsEqualTo(4);
+        await Assert.That(initialCount).IsEqualTo(0);
+
+        if (trim)
+        {
+            await Assert.That(capacity).IsLessThanOrEqualTo(CapacityLimit);
+            await Assert.That(next).IsSameReferenceAs(original);
+        }
+        else
+        {
+            await Assert.That(capacity).IsGreaterThan(CapacityLimit);
+            await Assert.That(next).IsNotSameReferenceAs(original);
+        }
+
+        T UseList<T>(bool manual, Func<List<int>, T> use)
+        {
+            if (!manual)
+            {
+                using ListPool<int>.Lease lease = pool.RentScoped(out List<int> scoped);
+                return use(scoped);
+            }
+
+            List<int> list = pool.Rent();
+
+            try
+            {
+                return use(list);
+            }
+            finally
+            {
+                pool.Return(list);
+            }
+        }
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task QueueRentalsShareRetentionAsync(bool returnManualFirst)
