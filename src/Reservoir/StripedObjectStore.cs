@@ -105,23 +105,42 @@ internal sealed class StripedObjectStore<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryPush(T item)
     {
-        int stripeIndex = GetStartStripe();
+        int start = GetStartStripe();
+        return TryPushFast(_stripes[start], item) || TryPushSlow(start, item);
+    }
 
-        for (int i = 0; i < _stripes.Length; i++)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryPushFast(Stripe stripe, T item)
+    {
+        // Avoid a failed locked operation when another return already filled this slot.
+        return Volatile.Read(ref stripe.FastItem) is null
+            && Interlocked.CompareExchange(ref stripe.FastItem, item, null) is null;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryPushSlow(int start, T item)
+    {
+        Stripe[] stripes = _stripes;
+
+        if (TryPush(stripes[start], item))
         {
-            Stripe stripe = _stripes[stripeIndex];
-            // Test before the exchange so an occupied direct slot costs a shared read instead of
-            // a failed locked operation that steals the line from the stripe's other users.
-            if ((Volatile.Read(ref stripe.FastItem) is null
-                    && Interlocked.CompareExchange(ref stripe.FastItem, item, null) is null)
-                || TryPush(stripe, item))
+            return true;
+        }
+
+        int index = start;
+
+        for (int i = 1; i < stripes.Length; i++)
+        {
+            if (++index == stripes.Length)
             {
-                return true;
+                index = 0;
             }
 
-            if (++stripeIndex == _stripes.Length)
+            Stripe stripe = stripes[index];
+
+            if (TryPushFast(stripe, item) || TryPush(stripe, item))
             {
-                stripeIndex = 0;
+                return true;
             }
         }
 
