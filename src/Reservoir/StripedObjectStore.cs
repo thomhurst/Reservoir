@@ -186,22 +186,22 @@ internal sealed class StripedObjectStore<T>
         }
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryPush(Stripe stripe, T item)
-    {
-        // Reject a full stripe before loading the cell array or setting up the retry loop.
-        long position = Volatile.Read(ref stripe.Tail);
-        int capacity = stripe.Capacity;
-        return position - Volatile.Read(ref stripe.Head) < capacity && TryPushWithRoom(stripe, item, position, capacity);
-    }
-
-    private static bool TryPushWithRoom(Stripe stripe, T item, long position, int capacity)
     {
         Cell[] cells = stripe.Cells;
         int mask = stripe.Mask;
+        int capacity = stripe.Capacity;
+        long position = Volatile.Read(ref stripe.Tail);
         SpinWait spinner = default;
-        do
+        while (true)
         {
+            // The ring rounds up to a power of two; the head read after the tail can only
+            // overstate occupancy, so the exact capacity is never exceeded.
+            if (position - Volatile.Read(ref stripe.Head) >= capacity)
+            {
+                return false;
+            }
+
             ref Cell cell = ref GetCell(cells, (int)position & mask);
             long difference = Volatile.Read(ref cell.Sequence) - position;
             if (difference == 0)
@@ -228,10 +228,6 @@ internal sealed class StripedObjectStore<T>
                 position = Volatile.Read(ref stripe.Tail);
             }
         }
-        // The ring rounds up to a power of two. Recheck the exact capacity after every retry.
-        while (position - Volatile.Read(ref stripe.Head) < capacity);
-
-        return false;
     }
 
     // The index is already masked to the ring length, so the bounds check is redundant and
