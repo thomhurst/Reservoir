@@ -3,7 +3,6 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace Reservoir;
@@ -147,11 +146,10 @@ internal sealed class StripedObjectStore<T>
     private static bool TryPopNonEmpty(Stripe stripe, long position, out T? item)
     {
         Cell[] cells = stripe.Cells;
-        int mask = stripe.Mask;
         SpinWait spinner = default;
         while (true)
         {
-            ref Cell cell = ref GetCell(cells, (int)position & mask);
+            ref Cell cell = ref cells[(int)position & stripe.Mask];
             long difference = Volatile.Read(ref cell.Sequence) - (position + 1);
             if (difference == 0)
             {
@@ -161,7 +159,7 @@ internal sealed class StripedObjectStore<T>
                     // Winning the head CAS owns this cell until its sequence is republished.
                     item = cell.Item;
                     cell.Item = null;
-                    Volatile.Write(ref cell.Sequence, position + mask + 1);
+                    Volatile.Write(ref cell.Sequence, position + cells.Length);
                     return item is not null;
                 }
 
@@ -189,20 +187,18 @@ internal sealed class StripedObjectStore<T>
     private static bool TryPush(Stripe stripe, T item)
     {
         Cell[] cells = stripe.Cells;
-        int mask = stripe.Mask;
-        int capacity = stripe.Capacity;
         long position = Volatile.Read(ref stripe.Tail);
         SpinWait spinner = default;
         while (true)
         {
             // The ring rounds up to a power of two; the head read after the tail can only
             // overstate occupancy, so the exact capacity is never exceeded.
-            if (position - Volatile.Read(ref stripe.Head) >= capacity)
+            if (position - Volatile.Read(ref stripe.Head) >= stripe.Capacity)
             {
                 return false;
             }
 
-            ref Cell cell = ref GetCell(cells, (int)position & mask);
+            ref Cell cell = ref cells[(int)position & stripe.Mask];
             long difference = Volatile.Read(ref cell.Sequence) - position;
             if (difference == 0)
             {
@@ -228,20 +224,6 @@ internal sealed class StripedObjectStore<T>
                 position = Volatile.Read(ref stripe.Tail);
             }
         }
-    }
-
-    // The index is already masked to the ring length, so the bounds check is redundant and
-    // skipping it keeps the array length (on the header line) out of the loop.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ref Cell GetCell(Cell[] cells, int index)
-    {
-        Debug.Assert((uint)index < (uint)cells.Length);
-
-#if NET5_0_OR_GREATER
-        return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(cells), index);
-#else
-        return ref cells[index];
-#endif
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
