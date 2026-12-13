@@ -6,6 +6,86 @@ namespace Reservoir.Tests;
 public class ScopedCollectionPoolTests
 {
     [Test]
+    public async Task StaleListLeaseCannotReleaseFactoryRentalAsync()
+    {
+        var listPool = new ListPool<int>(maxRetainedCapacity: 64, maxCapacity: 1);
+        var factoryPool = new ObjectPool<List<int>>(static () => new List<int>(), maxCapacity: 1);
+        ListPool<int>.Lease first = listPool.RentScoped(out List<int> list);
+        list.Add(1);
+        ListPool<int>.Lease stale = first;
+        first.Dispose();
+
+        PooledLease<List<int>> live = factoryPool.RentScoped(out List<int> factoryList);
+        factoryList.Add(2);
+        bool staleThrows = false;
+
+        try
+        {
+            _ = stale.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            staleThrows = true;
+        }
+
+        stale.Dispose();
+        List<int> current = live.Value;
+        int marker = current.Single();
+        live.Dispose();
+
+        await AssertListOwnershipAsync(listPool, list, factoryPool, factoryList);
+        await Assert.That(staleThrows).IsTrue();
+        await Assert.That(current).IsSameReferenceAs(factoryList);
+        await Assert.That(marker).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task StaleFactoryLeaseCannotReleaseListRentalAsync()
+    {
+        var listPool = new ListPool<int>(maxRetainedCapacity: 64, maxCapacity: 1);
+        var factoryPool = new ObjectPool<List<int>>(static () => new List<int>(), maxCapacity: 1);
+        PooledLease<List<int>> first = factoryPool.RentScoped(out List<int> factoryList);
+        factoryList.Add(2);
+        PooledLease<List<int>> stale = first;
+        first.Dispose();
+
+        ListPool<int>.Lease live = listPool.RentScoped(out List<int> list);
+        list.Add(1);
+        bool staleThrows = false;
+
+        try
+        {
+            _ = stale.Value;
+        }
+        catch (ObjectDisposedException)
+        {
+            staleThrows = true;
+        }
+
+        stale.Dispose();
+        List<int> current = live.Value;
+        int marker = current.Single();
+        live.Dispose();
+
+        await AssertListOwnershipAsync(listPool, list, factoryPool, factoryList);
+        await Assert.That(staleThrows).IsTrue();
+        await Assert.That(current).IsSameReferenceAs(list);
+        await Assert.That(marker).IsEqualTo(1);
+    }
+
+    private static async Task AssertListOwnershipAsync(ListPool<int> listPool, List<int> list,
+        ObjectPool<List<int>> factoryPool, List<int> factoryList)
+    {
+        List<int> returnedList = listPool.Rent();
+        List<int> returnedFactoryList = factoryPool.Rent();
+
+        await Assert.That(returnedList).IsSameReferenceAs(list);
+        await Assert.That(returnedList).IsEmpty();
+        await Assert.That(returnedFactoryList).IsSameReferenceAs(factoryList);
+        await Assert.That(returnedFactoryList.Single()).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task DeepScopedCopiesCannotReleaseReplacementOrAnotherPoolsRental()
     {
         var pool = new ListPool<int>();
