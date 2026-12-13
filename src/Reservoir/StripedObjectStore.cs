@@ -51,6 +51,7 @@ internal sealed class StripedObjectStore<T>
     /// parameter keeps it in a register: an <see langword="out"/> reference is an address-exposed
     /// stack slot that callers zero and every store into it pays a checked write barrier.
     /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal T? TryPop()
     {
         int start = GetStartStripe();
