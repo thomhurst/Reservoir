@@ -344,6 +344,45 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task ReturningLinkedSourceDuringCancellationRemovesPendingForwardingCallback()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        CancellationTokenSource linked = pool.RentLinked(upstream.Token);
+        CancellationTokenSource? current = linked;
+        bool returnedBeforeForwarding = false;
+
+        try
+        {
+            // Cancellation runs the newest registration first, while forwarding is still pending.
+            using CancellationTokenRegistration returnRegistration = upstream.Token.Register(() =>
+            {
+                returnedBeforeForwarding = !linked.IsCancellationRequested;
+                current = null;
+                linked.Dispose();
+                current = pool.Rent();
+            });
+
+            upstream.Cancel();
+
+            await Assert.That(returnedBeforeForwarding).IsTrue();
+            await Assert.That(current).IsSameReferenceAs(linked);
+            await Assert.That(current!.IsCancellationRequested).IsFalse();
+
+            int callbackCount = 0;
+            using CancellationTokenRegistration registration = current.Token.Register(() => callbackCount++);
+
+            current.Cancel();
+
+            await Assert.That(callbackCount).IsEqualTo(1);
+        }
+        finally
+        {
+            current?.Dispose();
+        }
+    }
+
+    [Test]
     public async Task ReusedLinkedSourceRespondsOnlyToNewUpstream()
     {
         using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
