@@ -448,6 +448,47 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task LinkedReuseClearsPreviousCallbacksWhenUpstreamExceptionStopsForwarding()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var firstUpstream = new CancellationTokenSource();
+        using var secondUpstream = new CancellationTokenSource();
+        int firstCalls = 0;
+        int secondCalls = 0;
+
+        CancellationTokenSource first = pool.RentLinked(firstUpstream.Token);
+
+        using (first)
+        {
+            // Leave this registration for the pool to clear on return.
+            _ = first.Token.Register(() => firstCalls++);
+
+            // The newest upstream registration runs before forwarding.
+            var failure = new InvalidOperationException();
+            using CancellationTokenRegistration throwing = firstUpstream.Token.Register(() => throw failure);
+
+            InvalidOperationException? error = await Assert.That(() => firstUpstream.Cancel(throwOnFirstException: true))
+                .Throws<InvalidOperationException>();
+
+            await Assert.That(error).IsSameReferenceAs(failure);
+            await Assert.That(firstUpstream.IsCancellationRequested).IsTrue();
+            await Assert.That(first.IsCancellationRequested).IsFalse();
+        }
+
+        using CancellationTokenSource second = pool.RentLinked(secondUpstream.Token);
+
+        await Assert.That(second).IsSameReferenceAs(first);
+        await Assert.That(second.IsCancellationRequested).IsFalse();
+
+        using CancellationTokenRegistration registration = second.Token.Register(() => secondCalls++);
+        secondUpstream.Cancel();
+
+        await Assert.That(second.IsCancellationRequested).IsTrue();
+        await Assert.That(firstCalls).IsEqualTo(0);
+        await Assert.That(secondCalls).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task OldUpstreamCannotCancelReusedSource()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
