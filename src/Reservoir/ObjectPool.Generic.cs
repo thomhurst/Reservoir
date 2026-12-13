@@ -158,6 +158,12 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
             return RentSlow(startIndex);
         }
 
+        return RentLarge(largeStore);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private T RentLarge(StripedObjectStore<T> largeStore)
+    {
         return largeStore.TryPop() ?? CreateItem();
     }
 
