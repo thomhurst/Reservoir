@@ -136,6 +136,31 @@ public class ObjectPoolTests
     }
 
     [Test]
+    public async Task PolicyOnlyConstructorPreservesPolicyAndUsesDefaultCapacityAsync()
+    {
+        var policy = new CountingPolicy { DiscardReturned = true };
+        using var pool = new ObjectPool<PooledItem, CountingPolicy>(policy);
+
+        await Assert.That(pool.MaximumRetained).IsEqualTo(Math.Max(32, 2 * Environment.ProcessorCount));
+
+        PooledItem discarded = pool.Rent();
+        pool.Return(discarded);
+
+        await Assert.That(discarded.ResetCount).IsEqualTo(1);
+
+        PooledItem replacement = pool.Rent();
+
+        try
+        {
+            await Assert.That(replacement).IsNotSameReferenceAs(discarded);
+        }
+        finally
+        {
+            pool.Return(replacement);
+        }
+    }
+
+    [Test]
     public async Task DefaultCapacityFollowsProcessorSizingRule()
     {
         int expected = Math.Max(32, 2 * Environment.ProcessorCount);
