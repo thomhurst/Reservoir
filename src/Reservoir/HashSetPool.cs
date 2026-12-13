@@ -122,7 +122,7 @@ public sealed class HashSetPool<T>
     /// <summary>Returns a hash set, clearing it when retained and discarding it when incompatible or too large.</summary>
     public void Return(HashSet<T> set)
     {
-        ArgumentGuard.ThrowIfReturnedNull(set);
+        ArgumentGuard.ThrowIfReturnedNull(set, nameof(set));
 
         if (!TryReset(set))
         {

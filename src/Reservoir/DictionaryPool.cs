@@ -124,7 +124,7 @@ public sealed class DictionaryPool<TKey, TValue>
     /// <summary>Returns a dictionary, clearing it when retained and discarding it when incompatible or too large.</summary>
     public void Return(Dictionary<TKey, TValue> dictionary)
     {
-        ArgumentGuard.ThrowIfReturnedNull(dictionary);
+        ArgumentGuard.ThrowIfReturnedNull(dictionary, nameof(dictionary));
 
         if (!TryReset(dictionary))
         {
