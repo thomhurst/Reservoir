@@ -94,6 +94,57 @@ public class CollectionRetentionTests
         }, item => item.Append('x'), item => item.Length, returnManualFirst);
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task GrownStringBuilderIsClearedAndReusedAsync(bool manualFirst)
+    {
+        const int CapacityLimit = 4096;
+        var pool = new StringBuilderPool(maxRetainedCapacity: CapacityLimit, maxCapacity: 1);
+
+        (StringBuilder original, int initialCapacity, int grownCapacity) = UseBuilder(manualFirst, builder =>
+        {
+            int initialCapacity = builder.Capacity;
+            builder.Append('a', initialCapacity).Append('b');
+            return (builder, initialCapacity, grownCapacity: builder.Capacity);
+        });
+
+        (StringBuilder reused, int length, int capacity, string text) = UseBuilder(!manualFirst, builder =>
+        {
+            int length = builder.Length;
+            int capacity = builder.Capacity;
+            string text = builder.Append("fresh").ToString();
+            return (builder, length, capacity, text);
+        });
+
+        await Assert.That(grownCapacity).IsGreaterThan(initialCapacity);
+        await Assert.That(grownCapacity).IsLessThanOrEqualTo(CapacityLimit);
+        await Assert.That(reused).IsSameReferenceAs(original);
+        await Assert.That(length).IsEqualTo(0);
+        await Assert.That(capacity).IsLessThanOrEqualTo(CapacityLimit);
+        await Assert.That(text).IsEqualTo("fresh");
+
+        T UseBuilder<T>(bool manual, Func<StringBuilder, T> use)
+        {
+            if (!manual)
+            {
+                using StringBuilderPool.Lease lease = pool.RentScoped(out StringBuilder scoped);
+                return use(scoped);
+            }
+
+            StringBuilder builder = pool.Rent();
+
+            try
+            {
+                return use(builder);
+            }
+            finally
+            {
+                pool.Return(builder);
+            }
+        }
+    }
+
     private static async Task CheckSharedRetentionAsync<T>(
         Func<T> rent,
         Action<T> giveBack,
