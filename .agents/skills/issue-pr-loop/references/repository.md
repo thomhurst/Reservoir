@@ -1,5 +1,7 @@
 # Reservoir
 
+Under the PR lock run `pwsh scripts/Read-PrFeedback.ps1 -Pr <N>` for paginated review bodies, inline comments, PR conversation, thread state and the head. A failed read leaves inspection incomplete. Read every finding and apply this repository’s reviewer, evidence and disposition rules. A snapshot identifies feedback and conveys no approval.
+
 Run before/after Release benchmarks locally when the machine passes the [idle check](#local-benchmarks). Otherwise run them through [Benchmark comparison](../../../../.github/workflows/benchmark-compare.yml) on GitHub Actions `ubuntu-latest`, with baseline and candidate sequentially in the same job on the same runner, and link the run and artifacts. Record both commit SHAs either way. Local measurements that fail the idle check are diagnostic only. This repository no longer requires the local Redis `performance` lock for benchmarks or local validation; retain PR/issue ownership locks.
 
 Read [AGENTS.md](../../../../AGENTS.md) for validation and performance acceptance. Preserve zero-allocation warm Rent/Return paths and ownership/concurrency contracts; performance changes require repeatable before/after evidence. Use the project files and workflows for current framework/test coverage and the website build.
