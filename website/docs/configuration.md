@@ -17,7 +17,9 @@ Math.Max(32, 2 * Environment.ProcessorCount)
 
 Size this for peak simultaneous holders, not operations per second. If callers retain objects across asynchronous work, use peak in-flight operations rather than processor count. `maxCapacity` must be positive.
 
-Large capacities automatically use dense striped storage. Empty-pool misses and burst transfers inspect at most the stripe count rather than scanning every retained slot, allowing async workloads to retain thousands of objects without capacity-linear hot-path work.
+Large pools use dense striped storage. With N stripes, a single `Rent()` checks at most N distinct stripes but can make N + 1 probes. On an empty pool, it checks the preferred stripe first. If the thread has a valid hint for a different stripe, it tries that stripe next. The scan of the other N − 1 stripes can revisit the hinted stripe.
+
+Once the stripe count stops growing, increasing `maxCapacity` adds slots to existing stripes without increasing the probe limit.
 
 The bound does not throttle rentals. When all retained objects are busy, `Rent()` creates another object; on return, excess objects are destroyed.
 
