@@ -97,9 +97,21 @@ function Get-NormalizedFilesystemPath {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path)
 
-    $resolved = Resolve-Path -LiteralPath $Path -ErrorAction SilentlyContinue
-    return [IO.Path]::TrimEndingDirectorySeparator(
-        $(if ($resolved) { $resolved.Path } else { [IO.Path]::GetFullPath($Path) }))
+    $fullPath = [IO.Path]::GetFullPath($Path)
+    $parent = [IO.Path]::GetDirectoryName([IO.Path]::TrimEndingDirectorySeparator($fullPath))
+    if (-not $parent) { return $fullPath }
+
+    # Resolve each ancestor: Resolve-Path leaves directory symlinks such as macOS
+    # /var -> /private/var intact. Targets not created yet still need canonical parents.
+    $canonicalParent = Get-NormalizedFilesystemPath -Path $parent
+    $candidate = Join-Path $canonicalParent ([IO.Path]::GetFileName([IO.Path]::TrimEndingDirectorySeparator($fullPath)))
+    $entry = [IO.DirectoryInfo]::new($candidate)
+    if ($entry.LinkTarget) {
+        $resolved = $entry.ResolveLinkTarget($true)
+        if (-not $resolved -or -not $resolved.Exists) { throw "Cannot resolve filesystem path: $Path" }
+        return Get-NormalizedFilesystemPath -Path $resolved.FullName
+    }
+    return $candidate
 }
 
 function Test-SameFilesystemPath {
@@ -509,7 +521,7 @@ function Register-PendingWorktreeRemoval {
     New-Item -ItemType Directory -Force -Path $directory | Out-Null
     [ordered]@{
         path         = $path
-        gitDirectory = [IO.Path]::GetFullPath($gitDirectory.Trim())
+        gitDirectory = Get-NormalizedFilesystemPath -Path $gitDirectory.Trim()
         lockNames    = @($names | Where-Object { $_ } | Sort-Object -CaseSensitive -Unique)
         recordedAt   = [DateTimeOffset]::UtcNow.ToString('o')
     } | ConvertTo-Json -Compress | Set-Content -LiteralPath $record -NoNewline

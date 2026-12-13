@@ -492,6 +492,7 @@ try {
         }
     }
 
+    $worktreeAdminRoot = Get-NormalizedFilesystemPath -Path "$mainNormalized/.git/worktrees"
     $markerlessCreationGrace = [TimeSpan]::FromMinutes(5)
     $orphansRemoved = 0
     foreach ($root in $roots.Values) {
@@ -564,7 +565,8 @@ try {
 
             # Only reap a directory proven to be an ex-worktree of this repository, and
             # only after its registration directory has disappeared.
-            if ($gitdir -notlike "$mainNormalized/.git/worktrees/*") { continue }
+            if (-not [IO.Path]::IsPathRooted($gitdir) -or
+                -not (Test-SameFilesystemPath -Left ([IO.Path]::GetDirectoryName($gitdir)) -Right $worktreeAdminRoot)) { continue }
             if (Test-Path -LiteralPath $gitdir) { continue }
             if ($WhatIf) {
                 Write-Host "sweep: WOULD remove orphaned dir $($directory.FullName) (dangling gitdir: $gitdir)"
