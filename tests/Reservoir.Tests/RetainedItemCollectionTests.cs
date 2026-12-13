@@ -4,6 +4,8 @@ namespace Reservoir.Tests;
 
 public class RetainedItemCollectionTests
 {
+    private static readonly AsyncLocal<object?> s_callbackState = new();
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -205,13 +207,27 @@ public class RetainedItemCollectionTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task CallbackStateIsCollectibleWhileSourceRemainsInPool(bool scoped)
+    public async Task ActiveRegistrationObservesCapturedAsyncLocalValue()
+    {
+        using var pool = new CancellationTokenSourcePool(1);
+        using CancellationTokenSource source = pool.Rent();
+        StrongBox<bool> state = RegisterAmbientCallback(source);
+
+        source.Cancel();
+
+        await Assert.That(state.Value).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task CallbackStateIsCollectibleWhileSourceRemainsInPool(bool scoped, bool captureAmbient)
     {
         using var pool = new CancellationTokenSourcePool(1);
         (WeakReference<object> state, WeakReference<CancellationTokenSource> rental) =
-            SeedIdleSourceWithCallback(pool, scoped);
+            SeedIdleSourceWithCallback(pool, scoped, captureAmbient);
 
         bool alive = CollectAndCheck(state);
         GC.KeepAlive(pool);
@@ -478,7 +494,7 @@ public class RetainedItemCollectionTests
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference<object> State, WeakReference<CancellationTokenSource> Rental)
-        SeedIdleSourceWithCallback(CancellationTokenSourcePool pool, bool scoped)
+        SeedIdleSourceWithCallback(CancellationTokenSourcePool pool, bool scoped, bool captureAmbient)
     {
         if (scoped)
         {
@@ -489,18 +505,49 @@ public class RetainedItemCollectionTests
         using CancellationTokenSource source = pool.Rent();
         return RegisterCallback(source);
 
-        static (WeakReference<object>, WeakReference<CancellationTokenSource>) RegisterCallback(CancellationTokenSource rental)
+        (WeakReference<object>, WeakReference<CancellationTokenSource>) RegisterCallback(CancellationTokenSource rental)
+        {
+            // Leave both kinds of registration intact so only the pool reset can release the state.
+            object state = captureAmbient ? RegisterAmbientCallback(rental) : RegisterExplicitCallback(rental);
+            return (new WeakReference<object>(state), new WeakReference<CancellationTokenSource>(rental));
+        }
+
+        static object RegisterExplicitCallback(CancellationTokenSource rental)
         {
             object state = new();
-            // Leave the registration intact so only the pool reset can release its state.
             _ = rental.Token.Register(
                 static _ =>
                 {
                 },
                 state
             );
-            return (new WeakReference<object>(state), new WeakReference<CancellationTokenSource>(rental));
+            return state;
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static StrongBox<bool> RegisterAmbientCallback(CancellationTokenSource rental)
+    {
+        var state = new StrongBox<bool>(false);
+        object? previous = s_callbackState.Value;
+
+        try
+        {
+            s_callbackState.Value = state;
+            _ = rental.Token.Register(static () =>
+            {
+                if (s_callbackState.Value is StrongBox<bool> captured)
+                {
+                    captured.Value = true;
+                }
+            });
+        }
+        finally
+        {
+            s_callbackState.Value = previous;
+        }
+
+        return state;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
