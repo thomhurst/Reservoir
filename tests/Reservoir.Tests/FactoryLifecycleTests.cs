@@ -112,6 +112,48 @@ public class FactoryLifecycleTests
             .IsEqualTo(Math.Max(32, 2 * Environment.ProcessorCount));
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task FactoryCleanupRethrowsFirstDisposeFailureAfterDrainingAllItems(bool dispose)
+    {
+        using var pool = new ObjectPool<Item>(() => new Item(), maxCapacity: 4);
+        Item[] items = [pool.Rent(), pool.Rent(), pool.Rent()];
+        var failures = new List<InvalidOperationException>();
+
+        foreach (Item item in items)
+        {
+            item.DisposeFailures = failures;
+            pool.Return(item);
+        }
+
+        Action cleanup = dispose ? pool.Dispose : pool.Clear;
+        InvalidOperationException? observed = await Assert.That(cleanup).Throws<InvalidOperationException>();
+
+        await Assert.That(failures.Count).IsEqualTo(items.Length);
+        await Assert.That(observed).IsSameReferenceAs(failures[0]);
+        await Assert.That(items.All(item => item.DestroyCount == 1)).IsTrue();
+
+        if (dispose)
+        {
+            await Assert.That(() => pool.Rent()).Throws<ObjectDisposedException>();
+        }
+        else
+        {
+            Item next = pool.Rent();
+            await Assert.That(next.DestroyCount).IsEqualTo(0);
+
+            pool.Return(next);
+            pool.Clear();
+
+            await Assert.That(next.DestroyCount).IsEqualTo(1);
+        }
+
+        pool.Dispose();
+
+        await Assert.That(items.All(item => item.DestroyCount == 1)).IsTrue();
+    }
+
     private sealed class ResettableItem : IResettable, IDisposable
     {
         internal int Marker;
@@ -133,10 +175,18 @@ public class FactoryLifecycleTests
     private sealed class Item : IDisposable
     {
         internal int DestroyCount;
+        internal List<InvalidOperationException>? DisposeFailures;
 
         public void Dispose()
         {
             DestroyCount++;
+
+            if (DisposeFailures is not null)
+            {
+                var failure = new InvalidOperationException($"Dispose call {DisposeFailures.Count + 1} failed.");
+                DisposeFailures.Add(failure);
+                throw failure;
+            }
         }
     }
 }
