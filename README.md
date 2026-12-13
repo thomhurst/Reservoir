@@ -112,14 +112,14 @@ Another thread may rent the same object immediately. Read the complete [ownershi
 ## Measured, not promised
 
 <!-- BENCHMARK_RESULTS_START -->
-BenchmarkDotNet 0.15.8 `.NET 10.0`, .NET 10.0.15, Linux Ubuntu 26.04.1 LTS, AMD EPYC 7763:
+BenchmarkDotNet 0.15.8 `.NET 10.0`, .NET 10.0.16, Linux Ubuntu 26.04.1 LTS, Intel Xeon 6973P-C:
 
 | Method | Mean | Ratio | Allocated |
 | --- | ---: | ---: | ---: |
-| `new` | 21.96 ns | 1.00 | 304 B |
-| **Reservoir** | **15.83 ns** | **0.72** | **0 B** |
-| `Microsoft.Extensions.ObjectPool` | 14.96 ns | 0.68 | 0 B |
-| `ConcurrentBag<T>` pool | 35.65 ns | 1.62 | 0 B |
+| `new` | 29.33 ns | 1.00 | 304 B |
+| **Reservoir** | **16.75 ns** | **0.57** | **0 B** |
+| `Microsoft.Extensions.ObjectPool` | 16.21 ns | 0.55 | 0 B |
+| `ConcurrentBag<T>` pool | 46.88 ns | 1.60 | 0 B |
 <!-- BENCHMARK_RESULTS_END -->
 
 Allocation measurements apply to the published workloads and their recorded runtime and job. Timings vary by machine; compare methods within the same run.
