@@ -7,6 +7,111 @@ public class CollectionPoolConstructorTests
     private const int CapacityLimit = 17;
 
     [Test]
+    public async Task ListPoolReportsRetentionLimitsAsync()
+    {
+        var pool = new ListPool<int>();
+        var custom = new ListPool<int>(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
+
+        await AssertLimitsAsync(
+            ListPool<int>.DefaultMaximumRetainedCapacity,
+            ListPool<int>.Shared.MaximumRetainedCapacity,
+            pool.MaximumRetainedCapacity,
+            custom.MaximumRetainedCapacity,
+            custom.MaximumRetained,
+            expectedCapacity: 1024);
+    }
+
+    [Test]
+    public async Task QueuePoolReportsRetentionLimitsAsync()
+    {
+        var pool = new QueuePool<int>();
+        var custom = new QueuePool<int>(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
+
+        await AssertLimitsAsync(
+            QueuePool<int>.DefaultMaximumRetainedCapacity,
+            QueuePool<int>.Shared.MaximumRetainedCapacity,
+            pool.MaximumRetainedCapacity,
+            custom.MaximumRetainedCapacity,
+            custom.MaximumRetained,
+            expectedCapacity: 1024);
+    }
+
+    [Test]
+    public async Task StackPoolReportsRetentionLimitsAsync()
+    {
+        var pool = new StackPool<int>();
+        var custom = new StackPool<int>(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
+
+        await AssertLimitsAsync(
+            StackPool<int>.DefaultMaximumRetainedCapacity,
+            StackPool<int>.Shared.MaximumRetainedCapacity,
+            pool.MaximumRetainedCapacity,
+            custom.MaximumRetainedCapacity,
+            custom.MaximumRetained,
+            expectedCapacity: 1024);
+    }
+
+    [Test]
+    public async Task StringBuilderPoolReportsRetentionLimitsAsync()
+    {
+        var pool = new StringBuilderPool();
+        var custom = new StringBuilderPool(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
+
+        await AssertLimitsAsync(
+            StringBuilderPool.DefaultMaximumRetainedCapacity,
+            StringBuilderPool.Shared.MaximumRetainedCapacity,
+            pool.MaximumRetainedCapacity,
+            custom.MaximumRetainedCapacity,
+            custom.MaximumRetained,
+            expectedCapacity: 4096);
+    }
+
+    [Test]
+    public async Task DictionaryPoolReportsRetentionLimitsAsync()
+    {
+        var pool = new DictionaryPool<string, int>();
+        var custom = new DictionaryPool<string, int>(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
+
+        await AssertLimitsAsync(
+            DictionaryPool<string, int>.DefaultMaximumRetainedCapacity,
+            DictionaryPool<string, int>.Shared.MaximumRetainedCapacity,
+            pool.MaximumRetainedCapacity,
+            custom.MaximumRetainedCapacity,
+            custom.MaximumRetained,
+            expectedCapacity: 1024);
+    }
+
+    [Test]
+    public async Task HashSetPoolReportsRetentionLimitsAsync()
+    {
+        var pool = new HashSetPool<string>();
+        var custom = new HashSetPool<string>(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
+
+        await AssertLimitsAsync(
+            HashSetPool<string>.DefaultMaximumRetainedCapacity,
+            HashSetPool<string>.Shared.MaximumRetainedCapacity,
+            pool.MaximumRetainedCapacity,
+            custom.MaximumRetainedCapacity,
+            custom.MaximumRetained,
+            expectedCapacity: 1024);
+    }
+
+    private static async Task AssertLimitsAsync(
+        int defaultCapacity,
+        int sharedCapacity,
+        int parameterlessCapacity,
+        int customCapacity,
+        int customMaximumRetained,
+        int expectedCapacity)
+    {
+        await Assert.That(defaultCapacity).IsEqualTo(expectedCapacity);
+        await Assert.That(sharedCapacity).IsEqualTo(expectedCapacity);
+        await Assert.That(parameterlessCapacity).IsEqualTo(expectedCapacity);
+        await Assert.That(customCapacity).IsEqualTo(CapacityLimit);
+        await Assert.That(customMaximumRetained).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task ListPoolForwardsRetainedCapacityAsync()
     {
         var pool = new ListPool<int>(CapacityLimit);
