@@ -260,6 +260,59 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task UpstreamCancelAsyncWaitsForLinkedCallbackAndReportsItsFailure()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        CancellationTokenSource linked = pool.RentLinked(upstream.Token);
+
+        using (linked)
+        {
+            var failure = new InvalidOperationException("Linked callback failed.");
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var release = new ManualResetEventSlim();
+            int calls = 0;
+
+            using CancellationTokenRegistration registration = linked.Token.Register(() =>
+            {
+                Interlocked.Increment(ref calls);
+                entered.TrySetResult();
+
+                if (!release.Wait(TimeSpan.FromSeconds(30)))
+                {
+                    throw new TimeoutException("Linked callback was not released.");
+                }
+
+                throw failure;
+            });
+
+            Task cancellation = upstream.CancelAsync();
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                await Assert.That(cancellation.IsCompleted).IsFalse();
+            }
+            finally
+            {
+                release.Set();
+            }
+
+            AggregateException? error = await Assert.That(() => cancellation.WaitAsync(TimeSpan.FromSeconds(30))).Throws<AggregateException>();
+            IReadOnlyList<Exception> failures = error!.Flatten().InnerExceptions;
+
+            await Assert.That(failures.Count).IsEqualTo(1);
+            await Assert.That(failures[0]).IsSameReferenceAs(failure);
+            await Assert.That(calls).IsEqualTo(1);
+            await Assert.That(linked.IsCancellationRequested).IsTrue();
+        }
+
+        using CancellationTokenSource replacement = pool.Rent();
+
+        await Assert.That(replacement).IsNotSameReferenceAs(linked);
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+    }
+
+    [Test]
     public async Task FaultedLocalCancelAsyncDiscardsLinkedRentalAndLeavesUpstreamActive()
     {
         using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
