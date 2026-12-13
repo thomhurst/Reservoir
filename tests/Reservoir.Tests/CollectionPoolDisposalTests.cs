@@ -3,6 +3,57 @@ namespace Reservoir.Tests;
 public class CollectionPoolDisposalTests
 {
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task FullListPoolDisposesOnlyTheDiscardedListAsync(bool returnLeaseFirst)
+    {
+        var pool = new ListPool<int>(maxRetainedCapacity: 64, maxCapacity: 1);
+        var seeded = new DisposableList(4);
+        var manual = new DisposableList(4) { 2 };
+        pool.Return(seeded);
+        ListPool<int>.Lease lease = pool.RentScoped(out List<int> rented);
+        rented.Add(1);
+
+        if (returnLeaseFirst)
+        {
+            lease.Dispose();
+        }
+        else
+        {
+            pool.Return(manual);
+        }
+
+        int disposalsAfterFirst = seeded.DisposeCount + manual.DisposeCount;
+
+        if (returnLeaseFirst)
+        {
+            pool.Return(manual);
+        }
+        else
+        {
+            lease.Dispose();
+        }
+
+        int disposalsAfterBoth = seeded.DisposeCount + manual.DisposeCount;
+        DisposableList survivor = seeded.DisposeCount == 0 ? seeded : manual;
+        List<int> retained = pool.Rent();
+
+        // Leave the slot empty so a repeated return would be observable on the next rent.
+        lease.Dispose();
+        List<int> next = pool.Rent();
+
+        await Assert.That(rented).IsSameReferenceAs(seeded);
+        await Assert.That(disposalsAfterFirst).IsEqualTo(0);
+        await Assert.That(disposalsAfterBoth).IsEqualTo(1);
+        await Assert.That(retained).IsSameReferenceAs(survivor);
+        await Assert.That(retained).IsEmpty();
+        await Assert.That(survivor.DisposeCount).IsEqualTo(0);
+        await Assert.That(seeded.DisposeCount + manual.DisposeCount).IsEqualTo(1);
+        await Assert.That(next).IsNotSameReferenceAs(seeded);
+        await Assert.That(next).IsNotSameReferenceAs(manual);
+    }
+
+    [Test]
     public async Task ListPoolDisposesOversizedListOnceAsync()
     {
         var pool = new ListPool<int>(maxRetainedCapacity: 4, maxCapacity: 1);
