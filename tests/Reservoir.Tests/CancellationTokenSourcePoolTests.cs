@@ -606,6 +606,33 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task ScopedLeaseDisposalClearsCallbacksBeforeLinkedReuse()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        int scopedCallbacks = 0;
+        CancellationTokenSource original;
+
+        using (pool.RentScoped(out original))
+        {
+            _ = original.Token.Register(() => scopedCallbacks++);
+        }
+
+        using CancellationTokenSource linked = pool.RentLinked(upstream.Token);
+        int linkedCallbacks = 0;
+        using CancellationTokenRegistration registration = linked.Token.Register(() => linkedCallbacks++);
+
+        await Assert.That(linked).IsSameReferenceAs(original);
+        await Assert.That(linked.IsCancellationRequested).IsFalse();
+
+        upstream.Cancel();
+
+        await Assert.That(linked.IsCancellationRequested).IsTrue();
+        await Assert.That(linkedCallbacks).IsEqualTo(1);
+        await Assert.That(scopedCallbacks).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ReusedSourceCanArmNewTimer()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
