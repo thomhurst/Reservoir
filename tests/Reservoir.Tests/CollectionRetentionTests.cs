@@ -4,7 +4,7 @@ namespace Reservoir.Tests;
 
 public class CollectionRetentionTests
 {
-    private const int HashCapacityLimit = 16;
+    private const int TrimCapacityLimit = 16;
 
     [Test]
     [Arguments(true)]
@@ -279,11 +279,47 @@ public class CollectionRetentionTests
     [Arguments(true, false)]
     [Arguments(false, true)]
     [Arguments(false, false)]
+    public async Task QueueRetentionUsesCapacityAtReturnAsync(bool manualFirst, bool trim)
+    {
+        var pool = new QueuePool<int>(maxRetainedCapacity: TrimCapacityLimit, maxCapacity: 1);
+
+        await CheckTrimRetentionAsync<Queue<int>>(pool.Rent, pool.Return, use =>
+        {
+            using QueuePool<int>.Lease lease = pool.RentScoped(out Queue<int> item);
+            use(item);
+            return item;
+        }, (item, key) => item.Enqueue(key), (item, _) => item.Dequeue(),
+            item => item.TrimExcess(), item => item.EnsureCapacity(0), item => item.Count, manualFirst, trim);
+    }
+
+    [Test]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    public async Task StackRetentionUsesCapacityAtReturnAsync(bool manualFirst, bool trim)
+    {
+        var pool = new StackPool<int>(maxRetainedCapacity: TrimCapacityLimit, maxCapacity: 1);
+
+        await CheckTrimRetentionAsync<Stack<int>>(pool.Rent, pool.Return, use =>
+        {
+            using StackPool<int>.Lease lease = pool.RentScoped(out Stack<int> item);
+            use(item);
+            return item;
+        }, (item, key) => item.Push(key), (item, _) => item.Pop(),
+            item => item.TrimExcess(), item => item.EnsureCapacity(0), item => item.Count, manualFirst, trim);
+    }
+
+    [Test]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
     public async Task DictionaryRetentionUsesCapacityAtReturnAsync(bool manualFirst, bool trim)
     {
-        var pool = new DictionaryPool<int, int>(maxRetainedCapacity: HashCapacityLimit, maxCapacity: 1);
+        var pool = new DictionaryPool<int, int>(maxRetainedCapacity: TrimCapacityLimit, maxCapacity: 1);
 
-        await CheckHashRetentionAsync<Dictionary<int, int>>(pool.Rent, pool.Return, use =>
+        await CheckTrimRetentionAsync<Dictionary<int, int>>(pool.Rent, pool.Return, use =>
         {
             using DictionaryPool<int, int>.Lease lease = pool.RentScoped(out Dictionary<int, int> item);
             use(item);
@@ -299,9 +335,9 @@ public class CollectionRetentionTests
     [Arguments(false, false)]
     public async Task HashSetRetentionUsesCapacityAtReturnAsync(bool manualFirst, bool trim)
     {
-        var pool = new HashSetPool<int>(maxRetainedCapacity: HashCapacityLimit, maxCapacity: 1);
+        var pool = new HashSetPool<int>(maxRetainedCapacity: TrimCapacityLimit, maxCapacity: 1);
 
-        await CheckHashRetentionAsync<HashSet<int>>(pool.Rent, pool.Return, use =>
+        await CheckTrimRetentionAsync<HashSet<int>>(pool.Rent, pool.Return, use =>
         {
             using HashSetPool<int>.Lease lease = pool.RentScoped(out HashSet<int> item);
             use(item);
@@ -310,7 +346,7 @@ public class CollectionRetentionTests
             item => item.TrimExcess(), item => item.EnsureCapacity(0), item => item.Count, manualFirst, trim);
     }
 
-    private static async Task CheckHashRetentionAsync<T>(
+    private static async Task CheckTrimRetentionAsync<T>(
         Func<T> rent,
         Action<T> giveBack,
         Func<Action<T>, T> useScoped,
@@ -353,12 +389,12 @@ public class CollectionRetentionTests
 
         if (trim)
         {
-            await Assert.That(retainedCapacity).IsLessThanOrEqualTo(HashCapacityLimit);
+            await Assert.That(retainedCapacity).IsLessThanOrEqualTo(TrimCapacityLimit);
             await Assert.That(next).IsSameReferenceAs(original);
         }
         else
         {
-            await Assert.That(retainedCapacity).IsGreaterThan(HashCapacityLimit);
+            await Assert.That(retainedCapacity).IsGreaterThan(TrimCapacityLimit);
             await Assert.That(next).IsNotSameReferenceAs(original);
         }
 
