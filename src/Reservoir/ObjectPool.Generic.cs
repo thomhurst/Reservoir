@@ -148,8 +148,14 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
             return RentSlow(startIndex);
         }
 
-        // Only the large path takes an address-exposed out local, so the small path's rented
-        // object stays in a register instead of round-tripping through the stack.
+        return RentLarge(largeStore);
+    }
+
+    // Keep the striped lookup and its address-exposed out local out of inlined small-pool
+    // callers, particularly scoped leases that also inline the return path.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private T RentLarge(StripedObjectStore<T> largeStore)
+    {
         return largeStore.TryPop(out T? item) ? item! : CreateItem();
     }
 
