@@ -32,11 +32,6 @@ internal static class ThreadAffinity
     [ThreadStatic]
     private static int s_ordinal;
 
-    // Physical slot of the last successful small-pool steal. Other pools can reuse
-    // this hint because RentSlow checks the array length before probing it.
-    [ThreadStatic]
-    internal static int LastSmallRentSlot;
-
     private static int s_nextOrdinal;
 
     /// <summary>Gets the current thread's mixed stripe, which is never zero.</summary>
@@ -112,5 +107,14 @@ internal static class ThreadAffinity
         while (ordinal == 0);
 
         return ordinal;
+    }
+
+    // Keep the generic thread-static lookup on the slow path. A steal cannot overwrite
+    // the hint for another item type, and the hot stripe fields keep their original layout.
+    internal static class SmallPool<T>
+        where T : class
+    {
+        [ThreadStatic]
+        internal static int LastRentSlot;
     }
 }

@@ -207,7 +207,8 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         ObjectWrapper[] items = _items;
         // Resume at the last successful steal. Returning a displaced object must leave
         // this hint intact so a repeated handoff probes the same remote slot first.
-        int begin = ThreadAffinity.LastSmallRentSlot;
+        ref int lastRentSlot = ref ThreadAffinity.SmallPool<T>.LastRentSlot;
+        int begin = lastRentSlot;
         int stop;
         if (begin >= FirstSlotOffset && begin < items.Length)
         {
@@ -239,7 +240,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot.Element, null, item),
                     item))
             {
-                ThreadAffinity.LastSmallRentSlot = GetIndex(ref data, ref slot);
+                lastRentSlot = GetIndex(ref data, ref slot);
                 return item;
             }
         }
@@ -255,7 +256,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot.Element, null, item),
                     item))
             {
-                ThreadAffinity.LastSmallRentSlot = GetIndex(ref data, ref slot);
+                lastRentSlot = GetIndex(ref data, ref slot);
                 return item;
             }
         }
@@ -270,7 +271,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot, null, item),
                     item))
             {
-                ThreadAffinity.LastSmallRentSlot = index;
+                lastRentSlot = index;
                 return item;
             }
         }
@@ -284,7 +285,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot, null, item),
                     item))
             {
-                ThreadAffinity.LastSmallRentSlot = index;
+                lastRentSlot = index;
                 return item;
             }
         }
