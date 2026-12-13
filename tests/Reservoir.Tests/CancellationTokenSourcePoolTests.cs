@@ -511,20 +511,27 @@ public class CancellationTokenSourcePoolTests
         using var secondUpstream = new CancellationTokenSource();
 
         CancellationTokenSource first = pool.RentLinked(firstUpstream.Token);
+        await Assert.That(first.Token.WaitHandle.WaitOne(0)).IsFalse();
         first.Dispose();
+
         using CancellationTokenSource second = pool.RentLinked(secondUpstream.Token);
         await Assert.That(second).IsSameReferenceAs(first);
+
+        WaitHandle handle = second.Token.WaitHandle;
+        await Assert.That(handle.WaitOne(0)).IsFalse();
 
         int callbackCount = 0;
         using CancellationTokenRegistration registration = second.Token.Register(() => callbackCount++);
 
         firstUpstream.Cancel();
 
+        await Assert.That(handle.WaitOne(0)).IsFalse();
         await Assert.That(second.IsCancellationRequested).IsFalse();
         await Assert.That(callbackCount).IsEqualTo(0);
 
         secondUpstream.Cancel();
 
+        await Assert.That(handle.WaitOne(0)).IsTrue();
         await Assert.That(second.IsCancellationRequested).IsTrue();
         await Assert.That(callbackCount).IsEqualTo(1);
     }
