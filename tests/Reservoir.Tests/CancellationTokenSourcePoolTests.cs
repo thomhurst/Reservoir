@@ -965,13 +965,17 @@ public class CancellationTokenSourcePoolTests
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
         CancellationTokenSource retained;
+        SafeWaitHandle handle;
 
         {
             using CancellationTokenSourcePool.Lease lease = pool.RentScoped(out retained);
-            _ = retained.Token.WaitHandle;
+            handle = retained.Token.WaitHandle.SafeWaitHandle;
         }
 
+        await Assert.That(handle.IsClosed).IsFalse();
+
         pool.Clear();
+        await Assert.That(handle.IsClosed).IsTrue();
         CancellationTokenSource replacement = pool.Rent();
 
         await Assert.That(() => retained.Cancel()).Throws<ObjectDisposedException>();
@@ -985,13 +989,17 @@ public class CancellationTokenSourcePoolTests
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
         CancellationTokenSource retained;
+        SafeWaitHandle handle;
 
         {
             using CancellationTokenSourcePool.Lease lease = pool.RentScoped(out retained);
-            _ = retained.Token.WaitHandle;
+            handle = retained.Token.WaitHandle.SafeWaitHandle;
         }
 
+        await Assert.That(handle.IsClosed).IsFalse();
+
         pool.Dispose();
+        await Assert.That(handle.IsClosed).IsTrue();
 
         await Assert.That(() => retained.Cancel()).Throws<ObjectDisposedException>();
         await Assert.That(() => pool.RentScoped()).Throws<ObjectDisposedException>();
@@ -1197,12 +1205,18 @@ public class CancellationTokenSourcePoolTests
         CancellationTokenSource retained = pool.Rent();
         CancellationTokenSourcePool.Lease lease = pool.RentScoped(out CancellationTokenSource scopedRetained);
         bool sourcesAreDistinct = !ReferenceEquals(retained, scopedRetained);
-        _ = retained.Token.WaitHandle;
-        _ = scopedRetained.Token.WaitHandle;
+        SafeWaitHandle handle = retained.Token.WaitHandle.SafeWaitHandle;
+        SafeWaitHandle scopedHandle = scopedRetained.Token.WaitHandle.SafeWaitHandle;
 
         retained.Dispose();
         lease.Dispose();
+        await Assert.That(handle.IsClosed).IsFalse();
+        await Assert.That(scopedHandle.IsClosed).IsFalse();
+
         pool.Dispose();
+        await Assert.That(handle.IsClosed).IsTrue();
+        await Assert.That(scopedHandle.IsClosed).IsTrue();
+
         outstanding.Dispose();
         CancellationTokenSource replacement = pool.Rent();
         upstream.Cancel();
