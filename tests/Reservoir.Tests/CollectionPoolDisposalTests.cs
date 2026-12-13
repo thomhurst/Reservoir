@@ -68,6 +68,63 @@ public class CollectionPoolDisposalTests
     }
 
     [Test]
+    public async Task ThrowingOversizedListDisposalInvalidatesAllLeaseCopiesAsync()
+    {
+        var pool = new ListPool<int>(maxRetainedCapacity: 4, maxCapacity: 1);
+        var expected = new InvalidOperationException("List cleanup failed");
+        var seeded = new DisposableList(4, expected);
+        pool.Return(seeded);
+
+        ListPool<int>.Lease original = pool.RentScoped(out List<int> rented);
+        ListPool<int>.Lease copy = original;
+        rented.Capacity = 8;
+        InvalidOperationException? observed = null;
+
+        try
+        {
+            original.Dispose();
+        }
+        catch (InvalidOperationException exception)
+        {
+            observed = exception;
+        }
+
+        bool originalDisposed = IsDisposed(original);
+        bool copyDisposed = IsDisposed(copy);
+
+        ListPool<int>.Lease next = pool.RentScoped(out List<int> replacement);
+        replacement.Add(42);
+        copy.Dispose();
+        original.Dispose();
+        copy.Dispose();
+        List<int> current = next.Value;
+        int marker = current.Single();
+        next.Dispose();
+
+        await Assert.That(rented).IsSameReferenceAs(seeded);
+        await Assert.That(observed).IsSameReferenceAs(expected);
+        await Assert.That(seeded.DisposeCount).IsEqualTo(1);
+        await Assert.That(originalDisposed).IsTrue();
+        await Assert.That(copyDisposed).IsTrue();
+        await Assert.That(replacement).IsNotSameReferenceAs(rented);
+        await Assert.That(current).IsSameReferenceAs(replacement);
+        await Assert.That(marker).IsEqualTo(42);
+
+        static bool IsDisposed(ListPool<int>.Lease lease)
+        {
+            try
+            {
+                _ = lease.Value;
+                return false;
+            }
+            catch (ObjectDisposedException)
+            {
+                return true;
+            }
+        }
+    }
+
+    [Test]
     public async Task ListPoolReusesCompatibleListWithoutDisposingItAsync()
     {
         var pool = new ListPool<int>(maxRetainedCapacity: 4, maxCapacity: 1);
@@ -165,13 +222,18 @@ public class CollectionPoolDisposalTests
         await Assert.That(item.DisposeCount).IsEqualTo(1);
     }
 
-    private sealed class DisposableList(int capacity) : List<int>(capacity), IDisposable
+    private sealed class DisposableList(int capacity, Exception? disposeError = null) : List<int>(capacity), IDisposable
     {
         internal int DisposeCount;
 
         public void Dispose()
         {
             DisposeCount++;
+
+            if (disposeError is not null)
+            {
+                throw disposeError;
+            }
         }
     }
 
