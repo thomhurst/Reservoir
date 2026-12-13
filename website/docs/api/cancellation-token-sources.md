@@ -5,7 +5,9 @@ description: Choose and safely use pooled CancellationTokenSource instances.
 
 # Cancellation token pooling
 
-`CancellationTokenSourcePool` reuses sources that finish without being canceled. It removes their timers and registrations before reuse, eliminating the allocations normally made by `CancellationTokenSource`, `CancelAfter`, and `CancellationToken.Register`.
+`CancellationTokenSourcePool` avoids allocating a new source when it can rent one that was successfully reset and retained. A pool miss allocates a new source. On runtimes without `TryReset()`, the pool discards every returned source.
+
+A successful reset disarms the timer and removes callback registrations. Reusing their internal storage can reduce allocations, but `CancelAfter` and `CancellationToken.Register` can still allocate.
 
 ## Choose the fastest method
 
@@ -18,7 +20,7 @@ Use the method that matches the source's lifetime:
 | Caller cancellation plus a timeout | `CancellationTokenSourcePool.Shared.RentLinked(callerToken)` | Links one upstream token without allocating a BCL linked source. |
 | Source usually cancels | `new CancellationTokenSource()` | A canceled source cannot be reused, so pooling adds overhead. |
 | No timer or registration, allocation is acceptable | `new CancellationTokenSource()` | Lowest raw latency for a trivial source. |
-| Repeated timers or registrations | Pool | Reuses their internal storage and avoids steady-state allocations. |
+| Repeated timers or registrations | Pool | A warm pool can reuse timer and registration storage. |
 
 `RentScoped()` is the most performant **pooled** API. It is intended for synchronous scopes and cannot live across an `await`. `Rent()` is the correct pooled API for async work. Plain construction remains faster when measuring only creation and disposal, but allocates on every operation.
 
