@@ -12,6 +12,7 @@ public class CollectionPoolConstructorTests
         var pool = new ListPool<int>();
         var custom = new ListPool<int>(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
 
+        await AssertDefaultCountAsync(ListPool<int>.Shared.MaximumRetained, pool.MaximumRetained);
         await AssertLimitsAsync(
             ListPool<int>.DefaultMaximumRetainedCapacity,
             ListPool<int>.Shared.MaximumRetainedCapacity,
@@ -27,6 +28,7 @@ public class CollectionPoolConstructorTests
         var pool = new QueuePool<int>();
         var custom = new QueuePool<int>(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
 
+        await AssertDefaultCountAsync(QueuePool<int>.Shared.MaximumRetained, pool.MaximumRetained);
         await AssertLimitsAsync(
             QueuePool<int>.DefaultMaximumRetainedCapacity,
             QueuePool<int>.Shared.MaximumRetainedCapacity,
@@ -42,6 +44,7 @@ public class CollectionPoolConstructorTests
         var pool = new StackPool<int>();
         var custom = new StackPool<int>(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
 
+        await AssertDefaultCountAsync(StackPool<int>.Shared.MaximumRetained, pool.MaximumRetained);
         await AssertLimitsAsync(
             StackPool<int>.DefaultMaximumRetainedCapacity,
             StackPool<int>.Shared.MaximumRetainedCapacity,
@@ -57,6 +60,7 @@ public class CollectionPoolConstructorTests
         var pool = new StringBuilderPool();
         var custom = new StringBuilderPool(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
 
+        await AssertDefaultCountAsync(StringBuilderPool.Shared.MaximumRetained, pool.MaximumRetained);
         await AssertLimitsAsync(
             StringBuilderPool.DefaultMaximumRetainedCapacity,
             StringBuilderPool.Shared.MaximumRetainedCapacity,
@@ -72,6 +76,7 @@ public class CollectionPoolConstructorTests
         var pool = new DictionaryPool<string, int>();
         var custom = new DictionaryPool<string, int>(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
 
+        await AssertDefaultCountAsync(DictionaryPool<string, int>.Shared.MaximumRetained, pool.MaximumRetained);
         await AssertLimitsAsync(
             DictionaryPool<string, int>.DefaultMaximumRetainedCapacity,
             DictionaryPool<string, int>.Shared.MaximumRetainedCapacity,
@@ -87,6 +92,7 @@ public class CollectionPoolConstructorTests
         var pool = new HashSetPool<string>();
         var custom = new HashSetPool<string>(maxRetainedCapacity: CapacityLimit, maxCapacity: 3);
 
+        await AssertDefaultCountAsync(HashSetPool<string>.Shared.MaximumRetained, pool.MaximumRetained);
         await AssertLimitsAsync(
             HashSetPool<string>.DefaultMaximumRetainedCapacity,
             HashSetPool<string>.Shared.MaximumRetainedCapacity,
@@ -94,6 +100,14 @@ public class CollectionPoolConstructorTests
             custom.MaximumRetainedCapacity,
             custom.MaximumRetained,
             expectedCapacity: 1024);
+    }
+
+    private static async Task AssertDefaultCountAsync(int sharedCount, int parameterlessCount)
+    {
+        int expectedCount = Math.Max(32, 2 * Environment.ProcessorCount);
+
+        await Assert.That(sharedCount).IsEqualTo(expectedCount);
+        await Assert.That(parameterlessCount).IsEqualTo(expectedCount);
     }
 
     private static async Task AssertLimitsAsync(
