@@ -51,34 +51,33 @@ internal sealed class StripedObjectStore<T>
     /// parameter keeps it in a register: an <see langword="out"/> reference is an address-exposed
     /// stack slot that callers zero and every store into it pays a checked write barrier.
     /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal T? TryPop()
     {
         int start = GetStartStripe();
-        return TryPopAt(_stripes, start) ?? TryPopSlow(start);
+        return TryPopAt(start) ?? TryPopSlow(start);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private T? TryPopSlow(int start)
     {
-        Stripe[] stripes = _stripes;
-
         // A completion thread often returns to the same remote stripe repeatedly. Try that
         // location before scanning, while keeping same-thread reuse on the home stripe.
         int hint = s_lastRentStripe - 1;
-        if ((uint)hint < (uint)stripes.Length && hint != start && TryPopAt(stripes, hint) is { } hinted)
+        if ((uint)hint < (uint)_stripes.Length && hint != start && TryPopAt(hint) is { } hinted)
         {
             return hinted;
         }
 
         int index = start;
-        for (int i = 1; i < stripes.Length; i++)
+        for (int i = 1; i < _stripes.Length; i++)
         {
-            if (++index == stripes.Length)
+            if (++index == _stripes.Length)
             {
                 index = 0;
             }
 
-            if (TryPopAt(stripes, index) is { } item)
+            if (TryPopAt(index) is { } item)
             {
                 s_lastRentStripe = index + 1;
                 return item;
@@ -89,9 +88,9 @@ internal sealed class StripedObjectStore<T>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static T? TryPopAt(Stripe[] stripes, int index)
+    private T? TryPopAt(int index)
     {
-        Stripe stripe = stripes[index];
+        Stripe stripe = _stripes[index];
         T? observed = Volatile.Read(ref stripe.FastItem);
         if (observed is not null
             && ReferenceEquals(Interlocked.CompareExchange(ref stripe.FastItem, null, observed), observed))

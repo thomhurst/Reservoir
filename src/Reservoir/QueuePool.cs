@@ -86,7 +86,7 @@ public sealed class QueuePool<T>
     /// <summary>Returns a queue, clearing it when retained and discarding it when too large.</summary>
     public void Return(Queue<T> queue)
     {
-        ArgumentGuard.ThrowIfReturnedNull(queue, nameof(queue));
+        ThrowIfNull(queue);
 
         if (!TryReset(queue))
         {
@@ -112,6 +112,14 @@ public sealed class QueuePool<T>
         if (TryReset(queue))
         {
             _pool.ReturnWithoutReset(queue);
+        }
+    }
+
+    private static void ThrowIfNull(Queue<T>? queue)
+    {
+        if (queue is null)
+        {
+            throw new ArgumentNullException(nameof(queue));
         }
     }
 
