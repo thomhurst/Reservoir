@@ -215,62 +215,47 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     private T RentSlow(int startIndex)
     {
         ObjectWrapper[] items = _items;
-        // Resume at the last successful steal. Returning a displaced object must leave
-        // this hint intact so a repeated handoff probes the same remote slot first.
-        int begin = SmallPoolScanCursor.Value;
-        int stop;
-        if (begin >= FirstSlotOffset && begin < items.Length)
-        {
-            stop = begin;
-        }
-        else
-        {
-            // With no cursor for this pool, skip home: the fast path already tried it.
-            stop = FirstSlotOffset + startIndex * CacheLineSlotStride;
-            begin = stop - CacheLineSlotStride;
-        }
-
-        // Scan downward in two contiguous ranges, from begin to the first slot and then from
-        // the last slot down to stop, so wrap arithmetic stays off empty slots.
+        int startSlot = FirstSlotOffset + startIndex * CacheLineSlotStride;
+        // Scan physical indices in two contiguous ranges. The home slot was already tried;
+        // splitting at the array boundary avoids wrap arithmetic on every empty slot.
 #if NET5_0_OR_GREATER
-        // Step slot references directly. Indexed loops are cloned by the JIT and recompute each
-        // slot address with a bounds check. Both loops only step down to index 0 or to stop, so
-        // no reference ever points outside the array.
+        // Walk the same ranges as the indexed fallback. Advance only while another
+        // slot remains so even a one-slot pool never forms a past-the-end reference.
         ref ObjectWrapper data = ref MemoryMarshal.GetArrayDataReference(items);
-        Debug.Assert(FirstSlotOffset == CacheLineSlotStride);
-        ref ObjectWrapper first = ref Unsafe.Add(ref data, FirstSlotOffset);
-        for (ref ObjectWrapper slot = ref Unsafe.Add(ref data, begin);
-            !Unsafe.IsAddressLessThan(ref slot, ref first);
-            slot = ref Unsafe.Subtract(ref slot, CacheLineSlotStride))
+        ref ObjectWrapper home = ref Unsafe.Add(ref data, startSlot);
+        ref ObjectWrapper last = ref Unsafe.Add(ref data, items.Length - CacheLineSlotStride);
+        ref ObjectWrapper cursor = ref home;
+
+        while (Unsafe.IsAddressLessThan(ref cursor, ref last))
         {
-            T? item = Volatile.Read(ref slot.Element);
+            cursor = ref Unsafe.Add(ref cursor, CacheLineSlotStride);
+            ref T? slot = ref cursor.Element;
+            T? item = Volatile.Read(ref slot);
             if (item is not null
                 && ReferenceEquals(
-                    Interlocked.CompareExchange(ref slot.Element, null, item),
+                    Interlocked.CompareExchange(ref slot, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = GetIndex(ref data, ref slot);
                 return item;
             }
         }
 
-        ref ObjectWrapper stopSlot = ref Unsafe.Add(ref data, stop);
-        for (ref ObjectWrapper slot = ref Unsafe.Add(ref data, items.Length - CacheLineSlotStride);
-            Unsafe.IsAddressGreaterThan(ref slot, ref stopSlot);
-            slot = ref Unsafe.Subtract(ref slot, CacheLineSlotStride))
+        for (cursor = ref Unsafe.Add(ref data, FirstSlotOffset);
+            Unsafe.IsAddressLessThan(ref cursor, ref home);
+            cursor = ref Unsafe.Add(ref cursor, CacheLineSlotStride))
         {
-            T? item = Volatile.Read(ref slot.Element);
+            ref T? slot = ref cursor.Element;
+            T? item = Volatile.Read(ref slot);
             if (item is not null
                 && ReferenceEquals(
-                    Interlocked.CompareExchange(ref slot.Element, null, item),
+                    Interlocked.CompareExchange(ref slot, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = GetIndex(ref data, ref slot);
                 return item;
             }
         }
 #else
-        for (int index = begin; index >= FirstSlotOffset; index -= CacheLineSlotStride)
+        for (int index = startSlot + CacheLineSlotStride; index < items.Length; index += CacheLineSlotStride)
         {
             ref T? slot = ref items[index].Element;
             T? item = Volatile.Read(ref slot);
@@ -279,12 +264,11 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = index;
                 return item;
             }
         }
 
-        for (int index = items.Length - CacheLineSlotStride; index > stop; index -= CacheLineSlotStride)
+        for (int index = FirstSlotOffset; index < startSlot; index += CacheLineSlotStride)
         {
             ref T? slot = ref items[index].Element;
             T? item = Volatile.Read(ref slot);
@@ -293,7 +277,6 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                     Interlocked.CompareExchange(ref slot, null, item),
                     item))
             {
-                SmallPoolScanCursor.Value = index;
                 return item;
             }
         }
@@ -524,6 +507,37 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     {
         ObjectWrapper[] items = _items;
         int startSlot = FirstSlotOffset + startIndex * CacheLineSlotStride;
+#if NET5_0_OR_GREATER
+        // Walk the same ranges as the indexed fallback. Advance only while another
+        // slot remains so even a one-slot pool never forms a past-the-end reference.
+        ref ObjectWrapper data = ref MemoryMarshal.GetArrayDataReference(items);
+        ref ObjectWrapper home = ref Unsafe.Add(ref data, startSlot);
+        ref ObjectWrapper last = ref Unsafe.Add(ref data, items.Length - CacheLineSlotStride);
+        ref ObjectWrapper cursor = ref home;
+
+        while (Unsafe.IsAddressLessThan(ref cursor, ref last))
+        {
+            cursor = ref Unsafe.Add(ref cursor, CacheLineSlotStride);
+            ref T? slot = ref cursor.Element;
+            if (Volatile.Read(ref slot) is null
+                && Interlocked.CompareExchange(ref slot, displaced, null) is null)
+            {
+                return;
+            }
+        }
+
+        for (cursor = ref Unsafe.Add(ref data, FirstSlotOffset);
+            Unsafe.IsAddressLessThan(ref cursor, ref home);
+            cursor = ref Unsafe.Add(ref cursor, CacheLineSlotStride))
+        {
+            ref T? slot = ref cursor.Element;
+            if (Volatile.Read(ref slot) is null
+                && Interlocked.CompareExchange(ref slot, displaced, null) is null)
+            {
+                return;
+            }
+        }
+#else
         for (int index = startSlot + CacheLineSlotStride; index < items.Length; index += CacheLineSlotStride)
         {
             // Occupied slots cost a shared read, preserving read-before-CAS under contention.
@@ -544,6 +558,7 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
                 return;
             }
         }
+#endif
 
         // Preserve full-pool semantics: discard the newly returned object when
         // it has not already been rented or displaced by another thread.
@@ -554,14 +569,6 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         DisposeItem(ReferenceEquals(observed, returned) ? returned : displaced);
     }
 
-#if NET5_0_OR_GREATER
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int GetIndex(ref ObjectWrapper data, ref ObjectWrapper slot)
-    {
-        return (int)((nuint)Unsafe.ByteOffset(ref data, ref slot) / (nuint)Unsafe.SizeOf<ObjectWrapper>());
-    }
-
-#endif
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetStartIndex()
     {
