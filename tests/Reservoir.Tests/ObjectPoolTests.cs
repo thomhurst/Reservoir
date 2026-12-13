@@ -329,6 +329,11 @@ public class ObjectPoolTests
 
             await ConcurrentTestWorkers.RunAsync(
                 workers.Append(token => start.SignalAndWait(token)));
+
+            if (workerCount == 1)
+            {
+                await Assert.That(state.CreatedCount).IsEqualTo(Capacity);
+            }
         }
 
         var retainedItems = new HashSet<StressItem>();
@@ -340,7 +345,12 @@ public class ObjectPoolTests
         int expectedResetCount = Capacity + (workerCounts.Sum() * Iterations);
 
         await Assert.That(state.Failures).IsEmpty();
-        await Assert.That(state.CreatedCount).IsEqualTo(Capacity);
+
+        // A concurrent scan can miss an item displaced into an already visited slot.
+        // Every creation must still be accounted for exactly once after the workers stop.
+        int[] ids = retainedItems.Concat(state.Destroyed).Select(item => item.Id).OrderBy(id => id).ToArray();
+        await Assert.That(ids).IsEquivalentTo(Enumerable.Range(1, state.CreatedCount).ToArray());
+
         await Assert.That(state.ResetCount).IsEqualTo(expectedResetCount);
         await Assert.That(retainedItems.Count).IsEqualTo(Capacity);
     }
@@ -614,6 +624,11 @@ public class ObjectPoolTests
         {
             get;
         } = new();
+        internal ConcurrentQueue<StressItem> Destroyed
+        {
+            get;
+        } = new();
+
         internal int CreatedCount;
         internal int ResetCount;
         internal int Stopping;
@@ -631,6 +646,7 @@ public class ObjectPoolTests
     {
         public void Destroy(StressItem obj)
         {
+            state.Destroyed.Enqueue(obj);
         }
 
         public StressItem Create()
