@@ -61,6 +61,10 @@ Never wait on an item. Pending CI, reviews, benchmark runs, reviewer replies, bo
 
 A benchmark you started (a `bench/**` push or a dispatched run) is reported in the PR description when a later iteration finds the run finished.
 
+Name benchmark branches `bench/issue-<N>-<variant>`, so their owner is clear. Delete a `bench/**` branch from `origin` once its results are in the PR description, and delete every remaining `bench/issue-<N>-*` branch when the PR for issue `<N>` merges or closes.
+
+Before/after numbers apply to the head they measured. A later head can reuse them only when the PR description names the measured candidate SHA and states that the library code under `src/` is unchanged since it (for example, only tests or documentation changed). Any change to library code needs a fresh A/B before promotion. Every candidate whose comparison fails the performance gate counts against the [benchmark budget](../SKILL.md#rework-budget).
+
 `scripts/Start-IssuePrLoop.ps1` accepts `RESULT: waiting #N: review`. Report it when a draft waits only for a required reviewer's verdict on its current head, and require it as a confirmed result when coordinating. The driver returns the item when a comment, review, or reaction changes, or when the deferral expires, so a dropped request can be repeated.
 
 ## Issue priority

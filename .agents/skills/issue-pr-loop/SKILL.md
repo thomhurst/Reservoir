@@ -54,7 +54,7 @@ The driver gives an uncategorized deferral a short expiry. Record the blocker on
 
 - Prerequisite: add a native `blocked_by` dependency. The driver skips the item until the prerequisite closes.
 - Human decision: add `needs-human` and state the decision, its options, and your recommendation. Do the work that does not depend on the answer first.
-- External gate (a release date, an upstream fix): add `on-hold` (create the label if needed) and name the condition that removes it; remove it yourself once met. Never use `on-hold` for CI, reviews, workflow runs, or items in this repository, except a diagnosed intermittent failure awaiting recurrence. Before parking behind a release, do the parts that do not need it.
+- External gate (a release date, an upstream fix): add `on-hold` (create the label if needed) and name the condition that removes it; remove it yourself once met. Never use `on-hold` for CI, reviews, workflow runs, or items in this repository, except a diagnosed intermittent failure awaiting recurrence or a performance issue whose PR closed over the benchmark budget. Before parking behind a release, do the parts that do not need it.
 
 Name every blocker as `#N` in the result; the driver works an open blocker next and skips items whose blocker carries `needs-human` or `on-hold`. On an item whose blocker is unchanged, edit your existing blocker comment instead of posting another. Start every comment you post with `<!-- issue-pr-loop -->` so the driver can tell your comments from new information.
 
@@ -158,7 +158,12 @@ Keep working a PR until it merges, but a PR that keeps getting new heads may nev
 - 20 or more automated review rounds, and the latest review still has a blocking finding.
 - 10 or more force-pushes after it first had conflicts.
 
-Do not push more fixes to an over-budget PR: split it per [references/rework-budget.md](references/rework-budget.md). Keep new PRs small enough to converge: bundle only [related issues](#related-issues), and when an issue's change spans separate subsystems, split it into sub-issues ([references/pick-an-issue.md](references/pick-an-issue.md)) instead of opening one large PR.
+A performance PR also has a benchmark budget, because each new variant costs a full A/B run and the library may already sit at its floor. It is over that budget when either holds:
+
+- 5 or more benchmarked candidates failed the performance gate. Count each distinct candidate library commit whose before/after comparison the PR description reports as not passing; reruns of the same candidate count once.
+- It has been open for 30 or more days and no candidate has passed the performance gate.
+
+Do not push more fixes to an over-budget PR. Split a PR over the review or force-push budget per [references/rework-budget.md](references/rework-budget.md). Close a PR over the benchmark budget per [references/rework-budget.md § Benchmark budget](references/rework-budget.md#benchmark-budget); do not start another variant first. Keep new PRs small enough to converge: bundle only [related issues](#related-issues), and when an issue's change spans separate subsystems, split it into sub-issues ([references/pick-an-issue.md](references/pick-an-issue.md)) instead of opening one large PR.
 
 ### Merge gate
 

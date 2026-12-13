@@ -13,3 +13,13 @@ Add `needs-human` only as a last resort, when either holds:
 - The remaining blocker needs a decision no code or evidence can settle: a public API break, an upstream dependency change, a security trade-off.
 
 Before adding `needs-human`, ensure the label exists. Post one comment stating the decision needed and the options, then release the lock. Surveys skip the PR while it carries `needs-human`; a human removes the label to return it to the queue.
+
+## Benchmark budget
+
+Read when a performance PR exceeds the benchmark budget in SKILL.md § Rework budget. Do not benchmark another variant; close it instead:
+
+1. Post one comment on the linked issue listing every rejected candidate: its commit SHA, what it changed, the benchmarks that regressed or failed to improve with their numbers, and the workflow run or local report. Future work must be able to skip these approaches without rerunning them.
+2. Post one comment on the PR linking that issue comment.
+3. Close the PR without merging and keep its branch. Delete its `bench/**` branches (see [repository guidance § Scheduling](repository.md#scheduling)).
+4. Remove `in-progress` from the linked issue and add `on-hold`, with the condition "a new approach not in the rejected list". Remove `on-hold` only when a human or new evidence (a runtime change, a profile, an upstream fix) names such an approach.
+5. Release the lock.
