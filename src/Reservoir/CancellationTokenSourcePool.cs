@@ -12,9 +12,11 @@ namespace Reservoir;
 /// Provides pools of reusable <see cref="CancellationTokenSource"/> instances.
 /// </summary>
 /// <remarks>
-/// A renter must dispose each rental exactly once as the source's sole owner. Except for the
-/// upstream callback owned by <see cref="RentLinked(CancellationToken)"/>, no token readers or
-/// cancellation operations may remain in flight because
+/// For <see cref="Rent"/> and <see cref="RentLinked(CancellationToken)"/>, dispose the source
+/// exactly once as its sole owner. For either <c>RentScoped</c> overload, dispose only the lease.
+/// Disposing the borrowed source directly can return it to the pool while the lease still owns it.
+/// Except for the upstream callback owned by <see cref="RentLinked(CancellationToken)"/>,
+/// no token readers or cancellation operations may remain in flight at disposal because
 /// <c>CancellationTokenSource.TryReset()</c> is not thread-safe with concurrent use. Linked rentals
 /// register an upstream token with a pooled source; they do not pool sources created by
 /// <see cref="CancellationTokenSource.CreateLinkedTokenSource(CancellationToken[])"/>.
@@ -73,14 +75,18 @@ public sealed class CancellationTokenSourcePool : IDisposable
         return source;
     }
 
-    /// <summary>Rents a source owned by a stack-only lease.</summary>
+    /// <summary>
+    /// Rents a source owned by a stack-only lease. Dispose only the lease.
+    /// Never dispose the borrowed source directly or use it after the lease is disposed.
+    /// </summary>
     public Lease RentScoped()
     {
         return new(this, RentScopedValue());
     }
 
     /// <summary>
-    /// Rents a source owned by a stack-only lease and also exposes the source directly.
+    /// Rents a source owned by a stack-only lease. Dispose only the lease.
+    /// Never dispose <paramref name="source"/> directly or use it after the lease is disposed.
     /// </summary>
     public Lease RentScoped(out CancellationTokenSource source)
     {
@@ -249,7 +255,10 @@ public sealed class CancellationTokenSourcePool : IDisposable
             _lease = new ScopedPoolLease<PooledCancellationTokenSource>(source);
         }
 
-        /// <summary>Gets the rented source while this lease owns it.</summary>
+        /// <summary>
+        /// Gets the source borrowed from this lease. Dispose only the lease.
+        /// Never dispose the source directly or use it after the lease is disposed.
+        /// </summary>
         public readonly CancellationTokenSource Value
             => _lease.Value;
 
