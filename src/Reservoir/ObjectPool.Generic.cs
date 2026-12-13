@@ -556,7 +556,6 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
         throw new ObjectDisposedException(typeof(ObjectPool<T, TPolicy>).FullName);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void DisposeItem(T obj)
     {
         _policy.Destroy(obj);
