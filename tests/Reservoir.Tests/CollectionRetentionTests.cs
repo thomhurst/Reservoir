@@ -37,6 +37,74 @@ public class CollectionRetentionTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
+    public async Task WrappedQueueIsClearedAndReusedAsync(bool manualFirst)
+    {
+        const int CapacityLimit = 64;
+        var pool = new QueuePool<int>(maxRetainedCapacity: CapacityLimit, maxCapacity: 1);
+
+        (Queue<int> original, int capacity, int count) = UseQueue(manualFirst, queue =>
+        {
+            int capacity = queue.EnsureCapacity(8);
+
+            for (int i = 0; i < capacity; i++)
+            {
+                queue.Enqueue(i);
+            }
+
+            // Refill the vacated slots at the start without growing the buffer.
+            for (int i = 0; i < capacity / 2; i++)
+            {
+                queue.Dequeue();
+                queue.Enqueue(capacity + i);
+            }
+
+            return (queue, capacity, queue.Count);
+        });
+
+        (Queue<int> reused, int initialCount, bool hadStaleItem, int first, int second, bool hasMore) = UseQueue(!manualFirst, queue =>
+        {
+            int initialCount = queue.Count;
+            bool hadStaleItem = queue.TryDequeue(out _);
+
+            queue.Enqueue(-1);
+            queue.Enqueue(-2);
+
+            return (queue, initialCount, hadStaleItem, first: queue.Dequeue(), second: queue.Dequeue(), hasMore: queue.TryDequeue(out _));
+        });
+
+        await Assert.That(capacity).IsLessThanOrEqualTo(CapacityLimit);
+        await Assert.That(count).IsEqualTo(capacity);
+        await Assert.That(reused).IsSameReferenceAs(original);
+        await Assert.That(initialCount).IsEqualTo(0);
+        await Assert.That(hadStaleItem).IsFalse();
+        await Assert.That(first).IsEqualTo(-1);
+        await Assert.That(second).IsEqualTo(-2);
+        await Assert.That(hasMore).IsFalse();
+
+        T UseQueue<T>(bool manual, Func<Queue<int>, T> use)
+        {
+            if (!manual)
+            {
+                using QueuePool<int>.Lease lease = pool.RentScoped(out Queue<int> scoped);
+                return use(scoped);
+            }
+
+            Queue<int> queue = pool.Rent();
+
+            try
+            {
+                return use(queue);
+            }
+            finally
+            {
+                pool.Return(queue);
+            }
+        }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     public async Task StackRentalsShareRetentionAsync(bool returnManualFirst)
     {
         var pool = new StackPool<int>(maxRetainedCapacity: 64, maxCapacity: 1);
