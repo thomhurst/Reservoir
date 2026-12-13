@@ -56,15 +56,23 @@ internal sealed class StripedObjectStore<T>
     /// parameter keeps it in a register: an <see langword="out"/> reference is an address-exposed
     /// stack slot that callers zero and every store into it pays a checked write barrier.
     /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal T? TryPop()
     {
         int start = GetStartStripe();
-        return TryPopAt(_stripes, start) ?? TryPopSlow(start);
+        Stripe home = _stripes[start];
+        return TryPopFast(home) ?? TryPopSlow(home, start);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private T? TryPopSlow(int start)
+    private T? TryPopSlow(Stripe home, int start)
     {
+        // Check the home ring before looking for a remote item.
+        if (TryPop(home) is { } local)
+        {
+            return local;
+        }
+
         Stripe[] stripes = _stripes;
 
         // A completion thread often returns to the same remote stripe repeatedly. Try that
@@ -97,6 +105,12 @@ internal sealed class StripedObjectStore<T>
     private static T? TryPopAt(Stripe[] stripes, int index)
     {
         Stripe stripe = stripes[index];
+        return TryPopFast(stripe) ?? TryPop(stripe);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T? TryPopFast(Stripe stripe)
+    {
         T? observed = Volatile.Read(ref stripe.FastItem);
         if (observed is not null
             && ReferenceEquals(Interlocked.CompareExchange(ref stripe.FastItem, null, observed), observed))
@@ -104,7 +118,7 @@ internal sealed class StripedObjectStore<T>
             return observed;
         }
 
-        return TryPop(stripe);
+        return null;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
