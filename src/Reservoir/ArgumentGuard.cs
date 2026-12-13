@@ -13,24 +13,23 @@ namespace Reservoir;
 internal static class ArgumentGuard
 {
     /// <summary>Throws <see cref="ArgumentNullException"/> for a <see langword="null"/> returned object.</summary>
-    /// <remarks>The parameter is named <c>obj</c> to match <see cref="ObjectPool{T}.Return(T)"/>.</remarks>
-    internal static void ThrowIfReturnedNull(object? obj)
+    internal static void ThrowIfReturnedNull(object? obj, string paramName)
     {
 #if NET6_0_OR_GREATER
-        ArgumentNullException.ThrowIfNull(obj, "obj");
+        ArgumentNullException.ThrowIfNull(obj, paramName);
 #else
         if (obj is null)
         {
-            ThrowReturnedNull();
+            ThrowReturnedNull(paramName);
         }
 #endif
     }
 
 #if !NET6_0_OR_GREATER
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowReturnedNull()
+    private static void ThrowReturnedNull(string paramName)
     {
-        throw new ArgumentNullException("obj");
+        throw new ArgumentNullException(paramName);
     }
 #endif
 }
