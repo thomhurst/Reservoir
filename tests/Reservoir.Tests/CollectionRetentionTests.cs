@@ -120,6 +120,67 @@ public class CollectionRetentionTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
+    public async Task PartiallyPoppedStackIsClearedAndReusedAsync(bool manualFirst)
+    {
+        var pool = new StackPool<int>(maxRetainedCapacity: 64, maxCapacity: 1);
+
+        (Stack<int> original, int firstPop, int secondPop, int remaining) = UseStack(manualFirst, stack =>
+        {
+            for (int i = 1; i <= 12; i++)
+            {
+                stack.Push(i);
+            }
+
+            return (stack, stack.Pop(), stack.Pop(), stack.Count);
+        });
+
+        (Stack<int> reused, int initialCount, bool couldPeek, bool couldPop, int first, int second, bool hasMore) = UseStack(!manualFirst, stack =>
+        {
+            int initialCount = stack.Count;
+            bool couldPeek = stack.TryPeek(out _);
+            bool couldPop = stack.TryPop(out _);
+
+            stack.Push(-1);
+            stack.Push(-2);
+
+            return (stack, initialCount, couldPeek, couldPop, stack.Pop(), stack.Pop(), stack.TryPop(out _));
+        });
+
+        await Assert.That(firstPop).IsEqualTo(12);
+        await Assert.That(secondPop).IsEqualTo(11);
+        await Assert.That(remaining).IsEqualTo(10);
+        await Assert.That(reused).IsSameReferenceAs(original);
+        await Assert.That(initialCount).IsEqualTo(0);
+        await Assert.That(couldPeek).IsFalse();
+        await Assert.That(couldPop).IsFalse();
+        await Assert.That(first).IsEqualTo(-2);
+        await Assert.That(second).IsEqualTo(-1);
+        await Assert.That(hasMore).IsFalse();
+
+        T UseStack<T>(bool manual, Func<Stack<int>, T> use)
+        {
+            if (!manual)
+            {
+                using StackPool<int>.Lease lease = pool.RentScoped(out Stack<int> scoped);
+                return use(scoped);
+            }
+
+            Stack<int> stack = pool.Rent();
+
+            try
+            {
+                return use(stack);
+            }
+            finally
+            {
+                pool.Return(stack);
+            }
+        }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     public async Task DictionaryRentalsShareRetentionAsync(bool returnManualFirst)
     {
         var pool = new DictionaryPool<int, int>(maxRetainedCapacity: 64, maxCapacity: 1);
