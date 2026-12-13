@@ -56,6 +56,22 @@ public class RetainedItemCollectionTests
     }
 
     [Test]
+    public async Task UpstreamSourceIsCollectibleWhileLinkedSourceRemainsInPool()
+    {
+        using var pool = new CancellationTokenSourcePool(1);
+        (WeakReference<CancellationTokenSource> upstream, WeakReference<CancellationTokenSource> rental) =
+            SeedIdleLinkedSource(pool);
+
+        bool alive = CollectAndCheck(upstream);
+        GC.KeepAlive(pool);
+        await Assert.That(alive).IsFalse();
+
+        using CancellationTokenSource next = pool.Rent();
+        await Assert.That(rental.TryGetTarget(out CancellationTokenSource? original)).IsTrue();
+        await Assert.That(next).IsSameReferenceAs(original);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task DestroyedScopedSourcesAreCollectibleWhilePoolRemainsAlive(bool dispose)
@@ -291,6 +307,15 @@ public class RetainedItemCollectionTests
         ConcurrentTestWorkers.Checkpoint();
         rented.SignalAndWait(token);
         return new WeakReference<Item>(lease.Value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference<CancellationTokenSource> Upstream, WeakReference<CancellationTokenSource> Rental)
+        SeedIdleLinkedSource(CancellationTokenSourcePool pool)
+    {
+        using var upstream = new CancellationTokenSource();
+        using CancellationTokenSource rental = pool.RentLinked(upstream.Token);
+        return (new WeakReference<CancellationTokenSource>(upstream), new WeakReference<CancellationTokenSource>(rental));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
