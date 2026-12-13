@@ -360,7 +360,7 @@ public class CollectionRetentionTests
     {
         int retainedCapacity = -1;
         int remaining = -1;
-        T original = Use(manualFirst, item =>
+        T original = UseRental(rent, giveBack, useScoped, manualFirst, item =>
         {
             for (int key = 0; key < 64; key++)
             {
@@ -382,7 +382,7 @@ public class CollectionRetentionTests
         });
 
         int initialCount = -1;
-        T next = Use(!manualFirst, item => initialCount = count(item));
+        T next = UseRental(rent, giveBack, useScoped, !manualFirst, item => initialCount = count(item));
 
         await Assert.That(remaining).IsEqualTo(4);
         await Assert.That(initialCount).IsEqualTo(0);
@@ -396,26 +396,6 @@ public class CollectionRetentionTests
         {
             await Assert.That(retainedCapacity).IsGreaterThan(TrimCapacityLimit);
             await Assert.That(next).IsNotSameReferenceAs(original);
-        }
-
-        T Use(bool manual, Action<T> use)
-        {
-            if (!manual)
-            {
-                return useScoped(use);
-            }
-
-            T item = rent();
-
-            try
-            {
-                use(item);
-                return item;
-            }
-            finally
-            {
-                giveBack(item);
-            }
         }
     }
 
@@ -502,6 +482,165 @@ public class CollectionRetentionTests
         else
         {
             await Assert.That(next).IsNotSameReferenceAs(original);
+        }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ListWithZeroLimitRetainsOnlyZeroCapacityAsync(bool manualFirst)
+    {
+        var pool = new ListPool<int>(maxRetainedCapacity: 0, maxCapacity: 1);
+
+        await CheckZeroLimitAsync<List<int>>(pool.Rent, pool.Return, use =>
+        {
+            using ListPool<int>.Lease lease = pool.RentScoped(out List<int> item);
+            use(item);
+            return item;
+        }, item =>
+        {
+            item.Add(1);
+            item.Clear();
+        }, item => (item.Count, item.Capacity), manualFirst);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task DictionaryWithZeroLimitRetainsOnlyZeroCapacityAsync(bool manualFirst)
+    {
+        var pool = new DictionaryPool<int, int>(maxRetainedCapacity: 0, maxCapacity: 1);
+
+        await CheckZeroLimitAsync<Dictionary<int, int>>(pool.Rent, pool.Return, use =>
+        {
+            using DictionaryPool<int, int>.Lease lease = pool.RentScoped(out Dictionary<int, int> item);
+            use(item);
+            return item;
+        }, item =>
+        {
+            item.Add(1, 1);
+            item.Clear();
+        }, item => (item.Count, item.EnsureCapacity(0)), manualFirst);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task HashSetWithZeroLimitRetainsOnlyZeroCapacityAsync(bool manualFirst)
+    {
+        var pool = new HashSetPool<int>(maxRetainedCapacity: 0, maxCapacity: 1);
+
+        await CheckZeroLimitAsync<HashSet<int>>(pool.Rent, pool.Return, use =>
+        {
+            using HashSetPool<int>.Lease lease = pool.RentScoped(out HashSet<int> item);
+            use(item);
+            return item;
+        }, item =>
+        {
+            item.Add(1);
+            item.Clear();
+        }, item => (item.Count, item.EnsureCapacity(0)), manualFirst);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task QueueWithZeroLimitRetainsOnlyZeroCapacityAsync(bool manualFirst)
+    {
+        var pool = new QueuePool<int>(maxRetainedCapacity: 0, maxCapacity: 1);
+
+        await CheckZeroLimitAsync<Queue<int>>(pool.Rent, pool.Return, use =>
+        {
+            using QueuePool<int>.Lease lease = pool.RentScoped(out Queue<int> item);
+            use(item);
+            return item;
+        }, item =>
+        {
+            item.Enqueue(1);
+            item.Clear();
+        }, item => (item.Count, item.EnsureCapacity(0)), manualFirst);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task StackWithZeroLimitRetainsOnlyZeroCapacityAsync(bool manualFirst)
+    {
+        var pool = new StackPool<int>(maxRetainedCapacity: 0, maxCapacity: 1);
+
+        await CheckZeroLimitAsync<Stack<int>>(pool.Rent, pool.Return, use =>
+        {
+            using StackPool<int>.Lease lease = pool.RentScoped(out Stack<int> item);
+            use(item);
+            return item;
+        }, item =>
+        {
+            item.Push(1);
+            item.Clear();
+        }, item => (item.Count, item.EnsureCapacity(0)), manualFirst);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task StringBuilderWithZeroLimitDiscardsEmptyBuilderAsync(bool manualFirst)
+    {
+        var pool = new StringBuilderPool(maxRetainedCapacity: 0, maxCapacity: 1);
+
+        (StringBuilder original, int length, int capacity) = UseBuilder(pool, manualFirst,
+            builder => (builder, builder.Length, builder.Capacity));
+        StringBuilder next = UseBuilder(pool, !manualFirst, builder => builder);
+
+        await Assert.That(length).IsEqualTo(0);
+        await Assert.That(capacity).IsGreaterThan(0);
+        await Assert.That(next).IsNotSameReferenceAs(original);
+    }
+
+    private static async Task CheckZeroLimitAsync<T>(
+        Func<T> rent,
+        Action<T> giveBack,
+        Func<Action<T>, T> useScoped,
+        Action<T> growAndClear,
+        Func<T, (int Count, int Capacity)> measure,
+        bool manualFirst) where T : class
+    {
+        (int Count, int Capacity) fresh = default;
+        (int Count, int Capacity) cleared = default;
+        T original = UseRental(rent, giveBack, useScoped, manualFirst, item => fresh = measure(item));
+        T reused = UseRental(rent, giveBack, useScoped, !manualFirst, item =>
+        {
+            growAndClear(item);
+            cleared = measure(item);
+        });
+        int replacementCapacity = -1;
+        T replacement = UseRental(rent, giveBack, useScoped, manualFirst, item => replacementCapacity = measure(item).Capacity);
+
+        await Assert.That(fresh.Count).IsEqualTo(0);
+        await Assert.That(fresh.Capacity).IsEqualTo(0);
+        await Assert.That(reused).IsSameReferenceAs(original);
+        await Assert.That(cleared.Count).IsEqualTo(0);
+        await Assert.That(cleared.Capacity).IsGreaterThan(0);
+        await Assert.That(replacement).IsNotSameReferenceAs(reused);
+        await Assert.That(replacementCapacity).IsEqualTo(0);
+    }
+
+    private static T UseRental<T>(Func<T> rent, Action<T> giveBack, Func<Action<T>, T> useScoped, bool manual, Action<T> use)
+    {
+        if (!manual)
+        {
+            return useScoped(use);
+        }
+
+        T item = rent();
+
+        try
+        {
+            use(item);
+            return item;
+        }
+        finally
+        {
+            giveBack(item);
         }
     }
 
