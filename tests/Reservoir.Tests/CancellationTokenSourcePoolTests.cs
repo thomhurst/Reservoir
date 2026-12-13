@@ -964,9 +964,21 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task MaximumRetainedReportsDefaultCapacityForSharedAndDedicatedPools()
+    {
+        using var pool = new CancellationTokenSourcePool();
+        int expected = Math.Max(32, 2 * Environment.ProcessorCount);
+
+        await Assert.That(CancellationTokenSourcePool.Shared.MaximumRetained).IsEqualTo(expected);
+        await Assert.That(pool.MaximumRetained).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task MaximumRetainedReportsConfiguredCapacity()
     {
-        await Assert.That(new CancellationTokenSourcePool(maxCapacity: 3).MaximumRetained).IsEqualTo(3);
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 3);
+
+        await Assert.That(pool.MaximumRetained).IsEqualTo(3);
     }
 
     [Test]
