@@ -129,6 +129,42 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task CancelingIntermediateRentalCancelsOnlyItsBranch()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 3);
+        using var root = new CancellationTokenSource();
+        CancellationTokenSource parent = pool.RentLinked(root.Token);
+        using CancellationTokenSource sibling = pool.RentLinked(root.Token);
+
+        int siblingCallbacks = 0;
+        using CancellationTokenRegistration siblingRegistration = sibling.Token.Register(() => siblingCallbacks++);
+
+        using (parent)
+        {
+            using CancellationTokenSource child = pool.RentLinked(parent.Token);
+            int childCallbacks = 0;
+            using CancellationTokenRegistration childRegistration = child.Token.Register(() => childCallbacks++);
+
+            await Assert.That(parent.IsCancellationRequested).IsFalse();
+            await Assert.That(child.IsCancellationRequested).IsFalse();
+
+            parent.Cancel();
+
+            await Assert.That(parent.IsCancellationRequested).IsTrue();
+            await Assert.That(child.IsCancellationRequested).IsTrue();
+            await Assert.That(childCallbacks).IsEqualTo(1);
+            await Assert.That(root.IsCancellationRequested).IsFalse();
+            await Assert.That(sibling.IsCancellationRequested).IsFalse();
+            await Assert.That(siblingCallbacks).IsEqualTo(0);
+        }
+
+        root.Cancel();
+
+        await Assert.That(sibling.IsCancellationRequested).IsTrue();
+        await Assert.That(siblingCallbacks).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task RootCancellationSkipsChildReusedWithoutLinkWhileParentIsActive()
     {
         using var pool = new CancellationTokenSourcePool(maxCapacity: 2);
