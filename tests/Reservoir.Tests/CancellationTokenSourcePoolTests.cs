@@ -327,6 +327,34 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task AlreadyCanceledUpstreamSkipsPreviousRentalCallbacksOnLinkedReuse()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var firstUpstream = new CancellationTokenSource();
+        using var secondUpstream = new CancellationTokenSource();
+
+        CancellationTokenSource first = pool.RentLinked(firstUpstream.Token);
+        int callbackCount = 0;
+        _ = first.Token.Register(() => callbackCount++);
+        first.Dispose();
+
+        secondUpstream.Cancel();
+        CancellationTokenSource second = pool.RentLinked(secondUpstream.Token);
+
+        using (second)
+        {
+            await Assert.That(second).IsSameReferenceAs(first);
+            await Assert.That(second.IsCancellationRequested).IsTrue();
+            await Assert.That(callbackCount).IsEqualTo(0);
+        }
+
+        using CancellationTokenSource replacement = pool.Rent();
+
+        await Assert.That(replacement).IsNotSameReferenceAs(second);
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+    }
+
+    [Test]
     public async Task OldUpstreamCannotCancelReusedSource()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
