@@ -106,40 +106,23 @@ internal sealed class StripedObjectStore<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryPush(T item)
     {
-        int start = GetStartStripe();
-        Stripe home = _stripes[start];
-        return TryPushFast(home, item) || TryPushSlow(start, home, item);
-    }
+        int stripeIndex = GetStartStripe();
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryPushFast(Stripe stripe, T item)
-    {
-        // Avoid a failed locked operation when the direct slot is occupied.
-        return Volatile.Read(ref stripe.FastItem) is null
-            && Interlocked.CompareExchange(ref stripe.FastItem, item, null) is null;
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool TryPushSlow(int index, Stripe home, T item)
-    {
-        // Finish the home stripe before probing each remaining stripe once.
-        if (TryPush(home, item))
+        for (int i = 0; i < _stripes.Length; i++)
         {
-            return true;
-        }
-
-        for (int i = 1; i < _stripes.Length; i++)
-        {
-            if (++index == _stripes.Length)
-            {
-                index = 0;
-            }
-
-            Stripe stripe = _stripes[index];
-
-            if (TryPushFast(stripe, item) || TryPush(stripe, item))
+            Stripe stripe = _stripes[stripeIndex];
+            // Test before the exchange so an occupied direct slot costs a shared read instead of
+            // a failed locked operation that steals the line from the stripe's other users.
+            if ((Volatile.Read(ref stripe.FastItem) is null
+                    && Interlocked.CompareExchange(ref stripe.FastItem, item, null) is null)
+                || TryPush(stripe, item))
             {
                 return true;
+            }
+
+            if (++stripeIndex == _stripes.Length)
+            {
+                stripeIndex = 0;
             }
         }
 
@@ -203,7 +186,7 @@ internal sealed class StripedObjectStore<T>
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryPush(Stripe stripe, T item)
     {
         // Reject a full stripe before loading the cell array or setting up the retry loop.
