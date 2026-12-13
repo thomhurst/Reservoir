@@ -1069,6 +1069,51 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task ClearPreservesCallbacksOnOutstandingScopedSource()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        int callbacks = 0;
+        SafeWaitHandle leasedHandle;
+        bool idleClosedBeforeClear;
+        bool idleClosedAfterClear;
+        bool leasedClosedAfterClear;
+        bool canceledAfterClear;
+        int callbacksAfterClear;
+        int callbacksAfterCancel;
+        bool leasedClosedBeforeReturn;
+
+        using (pool.RentScoped(out CancellationTokenSource leased))
+        {
+            leasedHandle = leased.Token.WaitHandle.SafeWaitHandle;
+            using CancellationTokenRegistration registration = leased.Token.Register(() => callbacks++);
+
+            CancellationTokenSource idle = pool.Rent();
+            SafeWaitHandle idleHandle = idle.Token.WaitHandle.SafeWaitHandle;
+            idle.Dispose();
+            idleClosedBeforeClear = idleHandle.IsClosed;
+
+            pool.Clear();
+            idleClosedAfterClear = idleHandle.IsClosed;
+            leasedClosedAfterClear = leasedHandle.IsClosed;
+            canceledAfterClear = leased.IsCancellationRequested;
+            callbacksAfterClear = callbacks;
+
+            leased.Cancel();
+            callbacksAfterCancel = callbacks;
+            leasedClosedBeforeReturn = leasedHandle.IsClosed;
+        }
+
+        await Assert.That(idleClosedBeforeClear).IsFalse();
+        await Assert.That(idleClosedAfterClear).IsTrue();
+        await Assert.That(leasedClosedAfterClear).IsFalse();
+        await Assert.That(canceledAfterClear).IsFalse();
+        await Assert.That(callbacksAfterClear).IsEqualTo(0);
+        await Assert.That(callbacksAfterCancel).IsEqualTo(1);
+        await Assert.That(leasedClosedBeforeReturn).IsFalse();
+        await Assert.That(leasedHandle.IsClosed).IsTrue();
+    }
+
+    [Test]
     public async Task ClearDisposesScopedSourceAndLeavesPoolUsable()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
