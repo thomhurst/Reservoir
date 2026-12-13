@@ -111,8 +111,8 @@ public class StripedObjectStoreHintTests
 
     private static void SetThreadOrdinal(int ordinal)
     {
-        typeof(StripedObjectStore<Item>)
-                .GetField("s_threadStripe", BindingFlags.NonPublic | BindingFlags.Static)!
+        typeof(ThreadAffinity)
+                .GetField("s_ordinal", BindingFlags.NonPublic | BindingFlags.Static)!
                 .SetValue(null, ordinal);
     }
 

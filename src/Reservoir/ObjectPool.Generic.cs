@@ -30,16 +30,6 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     private const int FirstSlotOffset = CacheLineSlotStride;
     // Bound the cache-line store to 4 KiB plus the header line and a 64-slot worst-case scan.
     private const int MaximumCacheLineSlotCapacity = 64;
-    private const uint StripeHashMultiplier = 2_654_435_769u;
-
-    // Cache only scalar affinity; retained objects remain enumerable in the shared array.
-    // Holds the thread's already-mixed ordinal so the hot paths do no multiply between the
-    // thread-static load and the slot's interlocked operation. Ordinals start at one and the
-    // multiplier is odd, so a mixed value is never zero and zero marks an unassigned thread.
-    [ThreadStatic]
-    private static uint s_threadStripe;
-
-    private static int s_nextThreadStripe;
 
     private readonly ObjectWrapper[] _items;
     private readonly int _indexMask;
@@ -502,40 +492,13 @@ public sealed class ObjectPool<T, TPolicy> : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetStartIndex()
     {
-        uint mixedStripe = s_threadStripe;
-        if (mixedStripe == 0)
-        {
-            mixedStripe = AssignThreadStripe();
-        }
-
-        return GetAffinityIndexFromMixed(mixedStripe);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static uint AssignThreadStripe()
-    {
-        uint ordinal;
-        do
-        {
-            ordinal = unchecked((uint)Interlocked.Increment(ref s_nextThreadStripe));
-        }
-        while (ordinal == 0);
-
-        uint mixedStripe = MixStripe(ordinal);
-        s_threadStripe = mixedStripe;
-        return mixedStripe;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static uint MixStripe(uint ordinal)
-    {
-        return unchecked(ordinal * StripeHashMultiplier);
+        return GetAffinityIndexFromMixed(ThreadAffinity.MixedStripe);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal int GetAffinityIndex(uint ordinal)
     {
-        return GetAffinityIndexFromMixed(MixStripe(ordinal));
+        return GetAffinityIndexFromMixed(ThreadAffinity.MixStripe(ordinal));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

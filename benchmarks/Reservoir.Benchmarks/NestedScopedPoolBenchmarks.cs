@@ -21,6 +21,7 @@ public class NestedScopedPoolBenchmarks
     {
         _ = ObjectScopes();
         _ = ListScopes();
+        _ = MixedScopes();
     }
 
     [Benchmark]
@@ -33,6 +34,13 @@ public class NestedScopedPoolBenchmarks
     public int ListScopes()
     {
         return RentLists(Depth);
+    }
+
+    // Alternates two pooled types to exercise shared stripe affinity across nested scopes.
+    [Benchmark]
+    public int MixedScopes()
+    {
+        return RentMixed(Depth);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -49,6 +57,21 @@ public class NestedScopedPoolBenchmarks
         using ListPool<int>.Lease lease = _lists.RentScoped(out List<int> item);
         item.Add(depth);
         return depth == 1 ? item[0] : RentLists(depth - 1) + item[0];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int RentMixed(int depth)
+    {
+        if ((depth & 1) == 0)
+        {
+            using ListPool<int>.Lease list = _lists.RentScoped(out List<int> items);
+            items.Add(depth);
+            return RentMixed(depth - 1) + items[0];
+        }
+
+        using PooledLease<Payload, Policy> lease = _pool.RentScoped(out Payload item);
+        item.Value = depth;
+        return depth == 1 ? item.Value : RentMixed(depth - 1) + item.Value;
     }
 
     [GlobalCleanup]

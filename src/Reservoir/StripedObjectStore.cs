@@ -15,15 +15,10 @@ internal sealed class StripedObjectStore<T>
     private const int MaximumStripeCount = 32;
     private const int MinimumSlotsPerStripe = 8;
 
-    [ThreadStatic]
-    private static int s_threadStripe;
-
     // One-based index of the last successful remote stripe. Only cache affinity, never items or
     // store references; another store of the same T can reuse this hint with a different size.
     [ThreadStatic]
     private static int s_lastRentStripe;
-
-    private static int s_nextThreadStripe;
 
     private readonly Stripe[] _stripes;
     private readonly int _stripeMask;
@@ -234,19 +229,7 @@ internal sealed class StripedObjectStore<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetStartStripe()
     {
-        int threadStripe = s_threadStripe;
-        if (threadStripe == 0)
-        {
-            do
-            {
-                threadStripe = Interlocked.Increment(ref s_nextThreadStripe);
-            }
-            while (threadStripe == 0);
-
-            s_threadStripe = threadStripe;
-        }
-
-        return GetAffinityIndex(unchecked((uint)(threadStripe - 1)));
+        return GetAffinityIndex(ThreadAffinity.Ordinal);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

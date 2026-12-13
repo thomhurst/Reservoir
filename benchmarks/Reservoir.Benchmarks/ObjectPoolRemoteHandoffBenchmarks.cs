@@ -69,8 +69,7 @@ public class ObjectPoolRemoteHandoffBenchmarks
             channels[i] = new HandoffCell();
         }
 
-        FieldInfo ordinal = store.GetType()
-            .GetField("s_threadStripe", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo ordinal = ThreadAffinityFields.StoreOrdinal(store.GetType());
         bool[] initialized = new bool[PairCount * 2];
         _workers = new BenchmarkWorkerGroup(PairCount * 2, workerIndex =>
         {
