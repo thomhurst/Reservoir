@@ -56,6 +56,24 @@ public class RetainedItemCollectionTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CallbackStateIsCollectibleWhileSourceRemainsInPool(bool scoped)
+    {
+        using var pool = new CancellationTokenSourcePool(1);
+        (WeakReference<object> state, WeakReference<CancellationTokenSource> rental) =
+            SeedIdleSourceWithCallback(pool, scoped);
+
+        bool alive = CollectAndCheck(state);
+        GC.KeepAlive(pool);
+        await Assert.That(alive).IsFalse();
+
+        using CancellationTokenSource next = pool.Rent();
+        await Assert.That(rental.TryGetTarget(out CancellationTokenSource? original)).IsTrue();
+        await Assert.That(next).IsSameReferenceAs(original);
+    }
+
+    [Test]
     public async Task UpstreamSourceIsCollectibleWhileLinkedSourceRemainsInPool()
     {
         using var pool = new CancellationTokenSourcePool(1);
@@ -307,6 +325,33 @@ public class RetainedItemCollectionTests
         ConcurrentTestWorkers.Checkpoint();
         rented.SignalAndWait(token);
         return new WeakReference<Item>(lease.Value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference<object> State, WeakReference<CancellationTokenSource> Rental)
+        SeedIdleSourceWithCallback(CancellationTokenSourcePool pool, bool scoped)
+    {
+        if (scoped)
+        {
+            using CancellationTokenSourcePool.Lease lease = pool.RentScoped();
+            return RegisterCallback(lease.Value);
+        }
+
+        using CancellationTokenSource source = pool.Rent();
+        return RegisterCallback(source);
+
+        static (WeakReference<object>, WeakReference<CancellationTokenSource>) RegisterCallback(CancellationTokenSource rental)
+        {
+            object state = new();
+            // Leave the registration intact so only the pool reset can release its state.
+            _ = rental.Token.Register(
+                static _ =>
+                {
+                },
+                state
+            );
+            return (new WeakReference<object>(state), new WeakReference<CancellationTokenSource>(rental));
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
