@@ -3,6 +3,76 @@ namespace Reservoir.Tests;
 public class FactoryLifecycleTests
 {
     [Test]
+    [Arguments("manual", "overflow")]
+    [Arguments("manual", "disposed")]
+    [Arguments("scoped", "overflow")]
+    [Arguments("scoped", "disposed")]
+    public async Task FactoryReturnPropagatesDisposeFailureOnce(string rental, string reason)
+    {
+        using var pool = new ObjectPool<FailingItem>(() => new FailingItem(), maxCapacity: 1);
+        bool scoped = rental == "scoped";
+        PooledLease<FailingItem> lease = scoped ? pool.RentScoped() : default;
+        PooledLease<FailingItem> copy = lease;
+        FailingItem item = scoped ? lease.Value : pool.Rent();
+        var failure = new InvalidOperationException("Dispose failed.");
+        item.Failure = failure;
+        FailingItem? retained = null;
+
+        if (reason == "overflow")
+        {
+            retained = pool.Rent();
+            pool.Return(retained);
+        }
+        else
+        {
+            pool.Dispose();
+        }
+
+        InvalidOperationException? caught = null;
+
+        try
+        {
+            if (scoped)
+            {
+                lease.Dispose();
+            }
+            else
+            {
+                pool.Return(item);
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            caught = exception;
+        }
+
+        if (scoped)
+        {
+            copy.Dispose();
+        }
+
+        await Assert.That(caught).IsSameReferenceAs(failure);
+        await Assert.That(item.DisposeCount).IsEqualTo(1);
+
+        if (retained is not null)
+        {
+            FailingItem reused = pool.Rent();
+
+            await Assert.That(reused).IsSameReferenceAs(retained);
+
+            pool.Return(reused);
+        }
+        else
+        {
+            await Assert.That(() => pool.Rent()).Throws<ObjectDisposedException>();
+        }
+
+        pool.Dispose();
+
+        await Assert.That(item.DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
     [Arguments("manual")]
     [Arguments("scoped")]
     public async Task FactoryReturnsAfterDisposalDestroyOnce(string rental)
@@ -169,6 +239,22 @@ public class FactoryLifecycleTests
         public void Dispose()
         {
             DisposeCount++;
+        }
+    }
+
+    private sealed class FailingItem : IDisposable
+    {
+        internal InvalidOperationException? Failure;
+        internal int DisposeCount;
+
+        public void Dispose()
+        {
+            DisposeCount++;
+
+            if (Failure is not null)
+            {
+                throw Failure;
+            }
         }
     }
 
