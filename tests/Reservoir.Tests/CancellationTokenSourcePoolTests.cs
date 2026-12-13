@@ -887,13 +887,20 @@ public class CancellationTokenSourcePoolTests
     [Test]
     public async Task CanceledScopedSourceIsDiscarded()
     {
-        var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
         CancellationTokenSource canceled;
+        SafeWaitHandle handle;
+        bool closedAfterCancel;
 
         {
             using CancellationTokenSourcePool.Lease lease = pool.RentScoped(out canceled);
+            handle = canceled.Token.WaitHandle.SafeWaitHandle;
             canceled.Cancel();
+            closedAfterCancel = handle.IsClosed;
         }
+
+        await Assert.That(handle.IsClosed).IsTrue();
+        await Assert.That(closedAfterCancel).IsFalse();
 
         bool sourceWasReused;
         bool replacementIsCanceled;
@@ -1014,11 +1021,19 @@ public class CancellationTokenSourcePoolTests
     public async Task ScopedRentalDisposedAfterPoolIsClosedIsPermanentlyDisposed()
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
-        CancellationTokenSourcePool.Lease lease = pool.RentScoped();
-        CancellationTokenSource outstanding = lease.Value;
+        CancellationTokenSource outstanding;
+        SafeWaitHandle handle;
+        bool closedAfterShutdown;
 
-        pool.Dispose();
-        lease.Dispose();
+        {
+            using CancellationTokenSourcePool.Lease lease = pool.RentScoped(out outstanding);
+            handle = outstanding.Token.WaitHandle.SafeWaitHandle;
+            pool.Dispose();
+            closedAfterShutdown = handle.IsClosed;
+        }
+
+        await Assert.That(handle.IsClosed).IsTrue();
+        await Assert.That(closedAfterShutdown).IsFalse();
 
         await Assert.That(() => outstanding.Cancel()).Throws<ObjectDisposedException>();
     }
@@ -1185,16 +1200,28 @@ public class CancellationTokenSourcePoolTests
         CancellationTokenSource linked = pool.RentLinked(upstream.Token);
         CancellationTokenSourcePool.Lease lease = pool.RentScoped(out CancellationTokenSource scoped);
 
+        SafeWaitHandle linkedHandle = linked.Token.WaitHandle.SafeWaitHandle;
+        SafeWaitHandle scopedHandle = scoped.Token.WaitHandle.SafeWaitHandle;
+        SafeWaitHandle retainedHandle = returnLinkedFirst ? linkedHandle : scopedHandle;
+        SafeWaitHandle excessHandle = returnLinkedFirst ? scopedHandle : linkedHandle;
+        bool excessClosedBeforeReturn;
+
         if (returnLinkedFirst)
         {
             linked.Dispose();
+            excessClosedBeforeReturn = excessHandle.IsClosed;
             lease.Dispose();
         }
         else
         {
             lease.Dispose();
+            excessClosedBeforeReturn = excessHandle.IsClosed;
             linked.Dispose();
         }
+
+        await Assert.That(excessHandle.IsClosed).IsTrue();
+        await Assert.That(excessClosedBeforeReturn).IsFalse();
+        await Assert.That(retainedHandle.IsClosed).IsFalse();
 
         using CancellationTokenSource first = pool.Rent();
         using CancellationTokenSource second = pool.Rent();
@@ -1206,6 +1233,8 @@ public class CancellationTokenSourcePoolTests
         await Assert.That(linked).IsNotSameReferenceAs(scoped);
         await Assert.That(first).IsNotSameReferenceAs(second);
         await Assert.That(reusedLinked).IsNotEqualTo(reusedScoped);
+        await Assert.That(reusedLinked).IsEqualTo(returnLinkedFirst);
+        await Assert.That(retainedHandle.IsClosed).IsFalse();
         await Assert.That(first.Token.IsCancellationRequested).IsFalse();
         await Assert.That(second.Token.IsCancellationRequested).IsFalse();
 
