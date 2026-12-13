@@ -95,7 +95,12 @@ Draft CI: [CI/CD](../../../../.github/workflows/ci-cd.yml) and [Documentation](.
 
 Merge: the `main` ruleset requires the `CI Passed` and `claude-review` checks; the repository admin role bypasses it, so direct pushes still work. `CI Passed` is the CI/CD aggregator job that needs every CI job. A draft run skips it under its unevaluated name expression, so a draft run cannot satisfy the requirement. `scripts/Enable-AutoMerge.ps1` arms squash auto-merge pinned to the reviewed head after `scripts/Assert-PrGreen.ps1 -ForAutoMerge` passes: no failed check, `claude-review` succeeded on the head, and no actionable review body or unresolved thread. A push to an armed PR disarms it through the `disarm-auto-merge` job in [Claude Code Review](../../../../.github/workflows/claude-code-review.yml). `scripts/Merge-Pr.ps1` merges immediately, and its gate additionally requires a successful `CI Passed`. Neither wrapper cleans up after auto-merge; the loop's `Remove-MergedWorktrees.ps1` sweep does.
 
-Automated review rounds (rework budget): Claude posts as `github-actions[bot]` conversation comments, with no marker, and no other workflow comments on PRs: `gh api --paginate "repos/{owner}/{repo}/issues/<N>/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | .id' | wc -l`.
+Automated review rounds (rework budget): Claude posts each round as a `github-actions[bot]` conversation comment, with no marker, and no other workflow comments on PRs; Codex posts each round with findings as a review, while its clean verdict edits one summary comment in place and adds no round. Add the two counts:
+
+```bash
+{ gh api --paginate "repos/{owner}/{repo}/issues/<N>/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | .id'
+  gh api --paginate "repos/{owner}/{repo}/pulls/<N>/reviews" --jq '.[] | select(.user.login == "chatgpt-codex-connector[bot]") | .id'; } | wc -l
+```
 
 ## Merge gate
 
