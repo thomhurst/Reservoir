@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.Win32.SafeHandles;
 
 namespace Reservoir.Tests;
 
@@ -1088,10 +1089,13 @@ public class CancellationTokenSourcePoolTests
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
         CancellationTokenSource retained = pool.Rent();
-        _ = retained.Token.WaitHandle;
+        SafeWaitHandle handle = retained.Token.WaitHandle.SafeWaitHandle;
         retained.Dispose();
 
+        await Assert.That(handle.IsClosed).IsFalse();
+
         pool.Clear();
+        await Assert.That(handle.IsClosed).IsTrue();
         CancellationTokenSource replacement = pool.Rent();
 
         await Assert.That(() => retained.Cancel()).Throws<ObjectDisposedException>();
@@ -1105,10 +1109,13 @@ public class CancellationTokenSourcePoolTests
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
         CancellationTokenSource retained = pool.Rent();
-        _ = retained.Token.WaitHandle;
+        SafeWaitHandle handle = retained.Token.WaitHandle.SafeWaitHandle;
         retained.Dispose();
 
+        await Assert.That(handle.IsClosed).IsFalse();
+
         pool.Dispose();
+        await Assert.That(handle.IsClosed).IsTrue();
 
         await Assert.That(() => retained.Cancel()).Throws<ObjectDisposedException>();
         await Assert.That(() => pool.Rent()).Throws<ObjectDisposedException>();
