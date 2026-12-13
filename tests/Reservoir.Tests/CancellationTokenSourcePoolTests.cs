@@ -260,6 +260,41 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task FaultedLocalCancelAsyncDiscardsLinkedRentalAndLeavesUpstreamActive()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        CancellationTokenSource linked = pool.RentLinked(upstream.Token);
+
+        using (linked)
+        {
+            var failure = new InvalidOperationException("Cancellation callback failed.");
+            int calls = 0;
+
+            using CancellationTokenRegistration counting = linked.Token.Register(() => calls++);
+            using CancellationTokenRegistration throwing = linked.Token.Register(() => throw failure);
+
+            Task cancellation = linked.CancelAsync();
+            AggregateException? error = await Assert.That(() => cancellation).Throws<AggregateException>();
+
+            await Assert.That(error!.InnerExceptions.Count).IsEqualTo(1);
+            await Assert.That(error.InnerExceptions[0]).IsSameReferenceAs(failure);
+            await Assert.That(calls).IsEqualTo(1);
+            await Assert.That(linked.IsCancellationRequested).IsTrue();
+            await Assert.That(upstream.IsCancellationRequested).IsFalse();
+        }
+
+        using CancellationTokenSource replacement = pool.Rent();
+
+        await Assert.That(replacement).IsNotSameReferenceAs(linked);
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+
+        upstream.Cancel();
+
+        await Assert.That(replacement.IsCancellationRequested).IsFalse();
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task SharedUpstreamCancelsBothLinkedSourcesWhenOneCallbackThrows(bool throwOnFirst)
