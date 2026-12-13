@@ -100,7 +100,17 @@ public sealed class ObjectPool<T> : IDisposable
         return new PooledLease<T>(_pool, value);
     }
 
-    /// <summary>Resets and returns an object. Objects exceeding capacity are discarded.</summary>
+    /// <summary>
+    /// Transfers ownership of <paramref name="obj"/> back to the pool. Do not use or dispose it afterward.
+    /// A factory pool retains objects without resetting them, even if they implement <see cref="IResettable"/>.
+    /// The next renter may see the previous renter's data.
+    /// </summary>
+    /// <remarks>
+    /// The pool discards objects returned when full or closed. A factory pool calls
+    /// <see cref="IDisposable.Dispose"/> on each discarded object that implements <see cref="IDisposable"/>.
+    /// A policy pool uses <see cref="IPooledObjectPolicy{T}.TryReset(T)"/> to prepare objects for reuse
+    /// and calls <see cref="IPooledObjectPolicy{T}.Destroy(T)"/> on every discarded object.
+    /// </remarks>
 #if NET10_0_OR_GREATER
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #endif
@@ -110,9 +120,10 @@ public sealed class ObjectPool<T> : IDisposable
     }
 
     /// <summary>
-    /// Removes all retained objects and passes each to the policy's
-    /// <see cref="IPooledObjectPolicy{T}.Destroy(T)"/> method.
-    /// The pool remains usable.
+    /// Removes all retained objects and leaves the pool usable.
+    /// A factory pool calls <see cref="IDisposable.Dispose"/> on each removed object that implements
+    /// <see cref="IDisposable"/>. A policy pool passes each removed object to
+    /// <see cref="IPooledObjectPolicy{T}.Destroy(T)"/>.
     /// </summary>
     public void Clear()
     {
@@ -120,9 +131,10 @@ public sealed class ObjectPool<T> : IDisposable
     }
 
     /// <summary>
-    /// Permanently closes the pool and passes all retained objects to the policy's
-    /// <see cref="IPooledObjectPolicy{T}.Destroy(T)"/> method. The pool also passes
-    /// objects returned after disposal to this method.
+    /// Permanently closes the pool and discards all retained objects and any objects returned afterward.
+    /// A factory pool calls <see cref="IDisposable.Dispose"/> on each discarded object that implements
+    /// <see cref="IDisposable"/>. A policy pool passes each discarded object to
+    /// <see cref="IPooledObjectPolicy{T}.Destroy(T)"/>.
     /// </summary>
     public void Dispose()
     {
