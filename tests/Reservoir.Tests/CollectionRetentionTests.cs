@@ -4,6 +4,8 @@ namespace Reservoir.Tests;
 
 public class CollectionRetentionTests
 {
+    private const int HashCapacityLimit = 16;
+
     [Test]
     [Arguments(true)]
     [Arguments(false)]
@@ -270,6 +272,115 @@ public class CollectionRetentionTests
             use(item);
             return item;
         }, item => item.Add(1), item => item.Count, returnManualFirst);
+    }
+
+    [Test]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    public async Task DictionaryRetentionUsesCapacityAtReturnAsync(bool manualFirst, bool trim)
+    {
+        var pool = new DictionaryPool<int, int>(maxRetainedCapacity: HashCapacityLimit, maxCapacity: 1);
+
+        await CheckHashRetentionAsync<Dictionary<int, int>>(pool.Rent, pool.Return, use =>
+        {
+            using DictionaryPool<int, int>.Lease lease = pool.RentScoped(out Dictionary<int, int> item);
+            use(item);
+            return item;
+        }, (item, key) => item.Add(key, key), (item, key) => item.Remove(key),
+            item => item.TrimExcess(), item => item.EnsureCapacity(0), item => item.Count, manualFirst, trim);
+    }
+
+    [Test]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    public async Task HashSetRetentionUsesCapacityAtReturnAsync(bool manualFirst, bool trim)
+    {
+        var pool = new HashSetPool<int>(maxRetainedCapacity: HashCapacityLimit, maxCapacity: 1);
+
+        await CheckHashRetentionAsync<HashSet<int>>(pool.Rent, pool.Return, use =>
+        {
+            using HashSetPool<int>.Lease lease = pool.RentScoped(out HashSet<int> item);
+            use(item);
+            return item;
+        }, (item, key) => item.Add(key), (item, key) => item.Remove(key),
+            item => item.TrimExcess(), item => item.EnsureCapacity(0), item => item.Count, manualFirst, trim);
+    }
+
+    private static async Task CheckHashRetentionAsync<T>(
+        Func<T> rent,
+        Action<T> giveBack,
+        Func<Action<T>, T> useScoped,
+        Action<T, int> add,
+        Action<T, int> remove,
+        Action<T> trimExcess,
+        Func<T, int> capacity,
+        Func<T, int> count,
+        bool manualFirst,
+        bool trim) where T : class
+    {
+        int retainedCapacity = -1;
+        int remaining = -1;
+        T original = Use(manualFirst, item =>
+        {
+            for (int key = 0; key < 64; key++)
+            {
+                add(item, key);
+            }
+
+            for (int key = 4; key < 64; key++)
+            {
+                remove(item, key);
+            }
+
+            if (trim)
+            {
+                trimExcess(item);
+            }
+
+            retainedCapacity = capacity(item);
+            remaining = count(item);
+        });
+
+        int initialCount = -1;
+        T next = Use(!manualFirst, item => initialCount = count(item));
+
+        await Assert.That(remaining).IsEqualTo(4);
+        await Assert.That(initialCount).IsEqualTo(0);
+
+        if (trim)
+        {
+            await Assert.That(retainedCapacity).IsLessThanOrEqualTo(HashCapacityLimit);
+            await Assert.That(next).IsSameReferenceAs(original);
+        }
+        else
+        {
+            await Assert.That(retainedCapacity).IsGreaterThan(HashCapacityLimit);
+            await Assert.That(next).IsNotSameReferenceAs(original);
+        }
+
+        T Use(bool manual, Action<T> use)
+        {
+            if (!manual)
+            {
+                return useScoped(use);
+            }
+
+            T item = rent();
+
+            try
+            {
+                use(item);
+                return item;
+            }
+            finally
+            {
+                giveBack(item);
+            }
+        }
     }
 
     [Test]
