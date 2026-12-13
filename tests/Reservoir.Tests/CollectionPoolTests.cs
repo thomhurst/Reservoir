@@ -86,6 +86,52 @@ public class CollectionPoolTests
     }
 
     [Test]
+    public async Task DictionaryPoolRejectsEqualButDistinctComparer()
+    {
+        var configured = new OrdinalComparer();
+        var other = new OrdinalComparer();
+
+        await Assert.That(other).IsNotSameReferenceAs(configured);
+        await Assert.That(other).IsEqualTo(configured);
+
+        var pool = new DictionaryPool<string, int>(configured, maxRetainedCapacity: 16, maxCapacity: 1);
+        var incompatible = new Dictionary<string, int>(other) { ["key"] = 42 };
+
+        pool.Return(incompatible);
+        Dictionary<string, int> rented = pool.Rent();
+
+        await Assert.That(rented).IsNotSameReferenceAs(incompatible);
+        await Assert.That(rented.Comparer).IsSameReferenceAs(configured);
+
+        pool.Return(rented);
+
+        await Assert.That(pool.Rent()).IsSameReferenceAs(rented);
+    }
+
+    [Test]
+    public async Task HashSetPoolRejectsEqualButDistinctComparer()
+    {
+        var configured = new OrdinalComparer();
+        var other = new OrdinalComparer();
+
+        await Assert.That(other).IsNotSameReferenceAs(configured);
+        await Assert.That(other).IsEqualTo(configured);
+
+        var pool = new HashSetPool<string>(configured, maxRetainedCapacity: 16, maxCapacity: 1);
+        var incompatible = new HashSet<string>(other) { "value" };
+
+        pool.Return(incompatible);
+        HashSet<string> rented = pool.Rent();
+
+        await Assert.That(rented).IsNotSameReferenceAs(incompatible);
+        await Assert.That(rented.Comparer).IsSameReferenceAs(configured);
+
+        pool.Return(rented);
+
+        await Assert.That(pool.Rent()).IsSameReferenceAs(rented);
+    }
+
+    [Test]
     public async Task StackPoolClearsAndReusesStack()
     {
         var pool = new StackPool<int>(maxRetainedCapacity: 16, maxCapacity: 1);
@@ -526,5 +572,18 @@ public class CollectionPoolTests
         await Assert.That(new StackPool<int>(16, 3).MaximumRetained).IsEqualTo(3);
         await Assert.That(new QueuePool<int>(16, 3).MaximumRetained).IsEqualTo(3);
         await Assert.That(new StringBuilderPool(16, 3).MaximumRetained).IsEqualTo(3);
+    }
+
+    private sealed record OrdinalComparer : IEqualityComparer<string>
+    {
+        public bool Equals(string? x, string? y)
+        {
+            return StringComparer.Ordinal.Equals(x, y);
+        }
+
+        public int GetHashCode(string obj)
+        {
+            return StringComparer.Ordinal.GetHashCode(obj);
+        }
     }
 }
