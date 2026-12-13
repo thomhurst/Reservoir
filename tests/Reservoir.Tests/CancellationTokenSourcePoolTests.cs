@@ -25,18 +25,22 @@ public class CancellationTokenSourcePoolTests
     [Test]
     public async Task CanceledSourceIsDiscarded()
     {
-        var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
         CancellationTokenSource canceled = pool.Rent();
-        canceled.Cancel();
+        SafeWaitHandle handle = canceled.Token.WaitHandle.SafeWaitHandle;
 
-        canceled.Dispose();
-        CancellationTokenSource replacement = pool.Rent();
+        using (canceled)
+        {
+            canceled.Cancel();
+            await Assert.That(handle.IsClosed).IsFalse();
+        }
 
+        await Assert.That(handle.IsClosed).IsTrue();
+
+        using CancellationTokenSource replacement = pool.Rent();
         await Assert.That(replacement).IsNotSameReferenceAs(canceled);
         await Assert.That(replacement.IsCancellationRequested).IsFalse();
         await Assert.That(() => canceled.Cancel()).Throws<ObjectDisposedException>();
-
-        replacement.Dispose();
     }
 
     [Test]
@@ -1134,28 +1138,41 @@ public class CancellationTokenSourcePoolTests
     {
         var pool = new CancellationTokenSourcePool(maxCapacity: 1);
         CancellationTokenSource outstanding = pool.Rent();
+        SafeWaitHandle handle = outstanding.Token.WaitHandle.SafeWaitHandle;
 
-        pool.Dispose();
-        outstanding.Dispose();
+        using (outstanding)
+        {
+            pool.Dispose();
+            await Assert.That(handle.IsClosed).IsFalse();
+        }
 
+        await Assert.That(handle.IsClosed).IsTrue();
         await Assert.That(() => outstanding.Cancel()).Throws<ObjectDisposedException>();
     }
 
     [Test]
     public async Task CapacityOverflowPermanentlyDisposesExcessSource()
     {
-        var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
         CancellationTokenSource retained = pool.Rent();
+        SafeWaitHandle retainedHandle = retained.Token.WaitHandle.SafeWaitHandle;
         CancellationTokenSource excess = pool.Rent();
+        SafeWaitHandle excessHandle = excess.Token.WaitHandle.SafeWaitHandle;
 
-        retained.Dispose();
-        excess.Dispose();
+        using (excess)
+        {
+            retained.Dispose();
+            await Assert.That(retainedHandle.IsClosed).IsFalse();
+            await Assert.That(excessHandle.IsClosed).IsFalse();
+        }
 
+        await Assert.That(excessHandle.IsClosed).IsTrue();
+        await Assert.That(retainedHandle.IsClosed).IsFalse();
         await Assert.That(() => excess.Cancel()).Throws<ObjectDisposedException>();
 
-        CancellationTokenSource reused = pool.Rent();
+        using CancellationTokenSource reused = pool.Rent();
         await Assert.That(reused).IsSameReferenceAs(retained);
-        reused.Dispose();
+        await Assert.That(retainedHandle.IsClosed).IsFalse();
     }
 
     [Test]
