@@ -270,6 +270,8 @@ public class ObjectPoolTests
     }
 
     [Test]
+    // Keep forced collections in other tests outside the allocation measurement.
+    [NotInParallel]
     [Arguments(32)]
     [Arguments(65)]
     [Arguments(4096)]
