@@ -28,6 +28,40 @@ public class FactoryLifecycleTests
     }
 
     [Test]
+    [Arguments("manual")]
+    [Arguments("scoped")]
+    public async Task FactoryReturnsPreserveResettableItemState(string rental)
+    {
+        using var pool = new ObjectPool<ResettableItem>(() => new ResettableItem(), maxCapacity: 1);
+        ResettableItem item;
+
+        if (rental == "manual")
+        {
+            item = pool.Rent();
+            item.Marker = 42;
+            pool.Return(item);
+        }
+        else
+        {
+            using PooledLease<ResettableItem> lease = pool.RentScoped(out item);
+            item.Marker = 42;
+        }
+
+        ResettableItem reused = pool.Rent();
+
+        await Assert.That(reused).IsSameReferenceAs(item);
+        await Assert.That(reused.Marker).IsEqualTo(42);
+        await Assert.That(item.ResetCount).IsEqualTo(0);
+        await Assert.That(item.DisposeCount).IsEqualTo(0);
+
+        pool.Return(reused);
+        pool.Clear();
+
+        await Assert.That(item.DisposeCount).IsEqualTo(1);
+        await Assert.That(item.ResetCount).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task FactoryReturnStillDestroysExcessAndClearDestroysRetained()
     {
         using var pool = new ObjectPool<Item>(() => new Item(), maxCapacity: 1);
@@ -76,6 +110,24 @@ public class FactoryLifecycleTests
         await Assert.That(new ObjectPool<Item>(() => new Item(), maxCapacity: 3).MaximumRetained).IsEqualTo(3);
         await Assert.That(ObjectPool<Item>.DefaultMaximumRetained)
             .IsEqualTo(Math.Max(32, 2 * Environment.ProcessorCount));
+    }
+
+    private sealed class ResettableItem : IResettable, IDisposable
+    {
+        internal int Marker;
+        internal int ResetCount;
+        internal int DisposeCount;
+
+        public bool TryReset()
+        {
+            ResetCount++;
+            return false;
+        }
+
+        public void Dispose()
+        {
+            DisposeCount++;
+        }
     }
 
     private sealed class Item : IDisposable
