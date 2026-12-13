@@ -586,7 +586,9 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
-    public async Task LinkedDisposalWaitsForInFlightUpstreamCallback()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task LinkedDisposalWaitsForInFlightUpstreamCallback(bool disposePool)
     {
         using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
         using var upstream = new CancellationTokenSource();
@@ -605,19 +607,27 @@ public class CancellationTokenSourcePoolTests
         // injection while parallel tests occupy the pool's existing workers.
         Task cancelTask = Task.Factory.StartNew(
             upstream.Cancel, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        bool callbackWasEntered = callbackEntered.Wait(TimeSpan.FromSeconds(5));
-        Task disposeTask = Task.Factory.StartNew(() =>
-        {
-            disposeStarted.Set();
-            source.Dispose();
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        bool disposalWasStarted = disposeStarted.Wait(TimeSpan.FromSeconds(5));
-
+        Task disposeTask = Task.CompletedTask;
         Exception? assertionFailure = null;
         try
         {
-            await Assert.That(callbackWasEntered).IsTrue();
-            await Assert.That(disposalWasStarted).IsTrue();
+            await Assert.That(callbackEntered.Wait(TimeSpan.FromSeconds(5))).IsTrue();
+
+            if (disposePool)
+            {
+                pool.Dispose();
+            }
+
+            disposeTask = Task.Factory.StartNew(() =>
+            {
+                disposeStarted.Set();
+                source.Dispose();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            await Assert.That(disposeStarted.Wait(TimeSpan.FromSeconds(5))).IsTrue();
+
+            // Give an incorrectly nonblocking Dispose time to finish after signalling startup.
+            await Task.WhenAny(disposeTask, Task.Delay(TimeSpan.FromMilliseconds(100)));
             await Assert.That(disposeTask.IsCompleted).IsFalse();
         }
         catch (Exception exception)
@@ -637,6 +647,13 @@ public class CancellationTokenSourcePoolTests
             {
                 throw new AggregateException("The assertion and worker cleanup both failed.", assertionFailure, joinFailure);
             }
+        }
+
+        if (disposePool)
+        {
+            await Assert.That(() => source.Cancel()).Throws<ObjectDisposedException>();
+            await Assert.That(() => pool.Rent()).Throws<ObjectDisposedException>();
+            return;
         }
 
         CancellationTokenSource replacement = pool.Rent();
