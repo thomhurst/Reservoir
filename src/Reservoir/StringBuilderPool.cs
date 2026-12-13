@@ -87,7 +87,7 @@ public sealed class StringBuilderPool
     /// <summary>Returns a builder, clearing it when retained and discarding it when incompatible or too large.</summary>
     public void Return(StringBuilder builder)
     {
-        ArgumentGuard.ThrowIfReturnedNull(builder);
+        ArgumentGuard.ThrowIfReturnedNull(builder, nameof(builder));
 
         if (!TryReset(builder))
         {

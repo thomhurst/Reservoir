@@ -86,7 +86,7 @@ public sealed class ListPool<T>
     /// <summary>Returns a list, clearing it when retained and discarding it when too large.</summary>
     public void Return(List<T> list)
     {
-        ArgumentGuard.ThrowIfReturnedNull(list);
+        ArgumentGuard.ThrowIfReturnedNull(list, nameof(list));
 
         if (!TryReset(list))
         {
