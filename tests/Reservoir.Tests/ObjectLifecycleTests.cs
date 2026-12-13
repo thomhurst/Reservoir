@@ -34,6 +34,36 @@ public class ObjectLifecycleTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ResetFailureDiscardsNonDisposableItem(bool useScopedLease)
+    {
+        var pool = new ObjectPool<RejectingItem, ResettablePooledObjectPolicy<RejectingItem>>(
+            maxCapacity: 1);
+        RejectingItem discarded;
+
+        if (useScopedLease)
+        {
+            using PooledLease<RejectingItem, ResettablePooledObjectPolicy<RejectingItem>> lease = pool.RentScoped();
+            discarded = lease.Value;
+        }
+        else
+        {
+            discarded = pool.Rent();
+            pool.Return(discarded);
+        }
+
+        await Assert.That(discarded.ResetCount).IsEqualTo(1);
+
+        RejectingItem replacement = pool.Rent();
+        await Assert.That(replacement).IsNotSameReferenceAs(discarded);
+
+        pool.Return(replacement);
+
+        await Assert.That(replacement.ResetCount).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ResetExceptionDisposesItemAndPropagates()
     {
         var expected = new InvalidOperationException("Reset failed.");
@@ -375,6 +405,20 @@ public class ObjectLifecycleTests
     {
         using PooledLease<DisposableItem, BlockingPolicy> lease = pool.RentScoped();
         return lease.Value;
+    }
+
+    private sealed class RejectingItem : IResettable
+    {
+        internal int ResetCount
+        {
+            get; private set;
+        }
+
+        public bool TryReset()
+        {
+            ResetCount++;
+            return false;
+        }
     }
 
     private sealed class ResettableItem : IResettable, IDisposable
