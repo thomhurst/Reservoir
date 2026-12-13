@@ -506,6 +506,43 @@ public class CancellationTokenSourcePoolTests
     }
 
     [Test]
+    public async Task OldUpstreamCannotCancelReusedScopedSource()
+    {
+        using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
+        using var upstream = new CancellationTokenSource();
+        int linkedCallbacks = 0;
+        int scopedCallbacks = 0;
+        CancellationTokenSource linked = pool.RentLinked(upstream.Token);
+
+        using (linked)
+        {
+            _ = linked.Token.Register(() => linkedCallbacks++);
+        }
+
+        CancellationTokenSource scoped;
+        (bool Canceled, int LinkedCallbacks, int ScopedCallbacks) afterUpstream;
+        (int LinkedCallbacks, int ScopedCallbacks) afterLocal;
+
+        using (pool.RentScoped(out scoped))
+        {
+            _ = scoped.Token.Register(() => scopedCallbacks++);
+            upstream.Cancel();
+            afterUpstream = (scoped.IsCancellationRequested, linkedCallbacks, scopedCallbacks);
+
+            scoped.Cancel();
+            afterLocal = (linkedCallbacks, scopedCallbacks);
+        }
+
+        await Assert.That(scoped).IsSameReferenceAs(linked);
+        await Assert.That(afterUpstream.Canceled).IsFalse();
+        await Assert.That(afterUpstream.LinkedCallbacks).IsEqualTo(0);
+        await Assert.That(afterUpstream.ScopedCallbacks).IsEqualTo(0);
+
+        await Assert.That(afterLocal.LinkedCallbacks).IsEqualTo(0);
+        await Assert.That(afterLocal.ScopedCallbacks).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ReturningLinkedSourceDuringCancellationRemovesPendingForwardingCallback()
     {
         using var pool = new CancellationTokenSourcePool(maxCapacity: 1);
