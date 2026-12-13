@@ -337,6 +337,8 @@ public class ObjectPoolTests
                 workers.Append(token => start.SignalAndWait(token)));
         }
 
+        // A contended rent can miss a moving item. Once workers stop, draining must create nothing.
+        int createdBeforeDrain = state.CreatedCount;
         var retainedItems = new HashSet<StressItem>();
         for (int i = 0; i < Capacity; i++)
         {
@@ -346,7 +348,8 @@ public class ObjectPoolTests
         int expectedResetCount = Capacity + (workerCounts.Sum() * Iterations);
 
         await Assert.That(state.Failures).IsEmpty();
-        await Assert.That(state.CreatedCount).IsEqualTo(Capacity);
+        await Assert.That(createdBeforeDrain - state.DestroyedCount).IsEqualTo(Capacity);
+        await Assert.That(state.CreatedCount).IsEqualTo(createdBeforeDrain);
         await Assert.That(state.ResetCount).IsEqualTo(expectedResetCount);
         await Assert.That(retainedItems.Count).IsEqualTo(Capacity);
     }
@@ -621,6 +624,7 @@ public class ObjectPoolTests
             get;
         } = new();
         internal int CreatedCount;
+        internal int DestroyedCount;
         internal int ResetCount;
         internal int Stopping;
 
@@ -637,6 +641,7 @@ public class ObjectPoolTests
     {
         public void Destroy(StressItem obj)
         {
+            Interlocked.Increment(ref state.DestroyedCount);
         }
 
         public StressItem Create()
