@@ -35,6 +35,9 @@ jobs:
     # starts this job; dependent jobs skip with it.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
     strategy:
       fail-fast: false
       matrix:
@@ -63,9 +66,15 @@ jobs:
         run: dotnet build Reservoir.slnx --configuration Release --no-restore
 
       - name: Test
+        env:
+          # The default report name has no architecture, so the Arm64 leg would replace the x64 report.
+          GITHUB_TOKEN: ${{ matrix.os != 'ubuntu-24.04-arm' && secrets.GITHUB_TOKEN || '' }}
         run: dotnet test tests/Reservoir.Tests/Reservoir.Tests.csproj --configuration Release --no-build
 
       - name: Test netstandard2.0 build
+        env:
+          # The default report name has no architecture, so the Arm64 leg would replace the x64 report.
+          GITHUB_TOKEN: ${{ matrix.os != 'ubuntu-24.04-arm' && secrets.GITHUB_TOKEN || '' }}
         run: dotnet test tests/Reservoir.NetStandard.Tests/Reservoir.NetStandard.Tests.csproj --configuration Release --no-build
 
       - name: Test actual .NET Framework runtime
@@ -104,6 +113,9 @@ jobs:
     # starts this job; dependent jobs skip with it.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
     env:
       # Keep the precompiled code for the whole run. Tier-up would replace it with JIT code and
       # hide ReadyToRun-only regressions, such as the per-return policy box in issue #234.
@@ -133,9 +145,13 @@ jobs:
       # BenchmarkDocsTests exercise a PowerShell script, not precompiled library code; the
       # main test job covers them. Only the net10.0 build compiles them.
       - name: Test net8.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./artifacts/ready-to-run/net8.0/Reservoir.Tests --treenode-filter '/*/*/(!BenchmarkDocsTests)/*'
 
       - name: Test net10.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./artifacts/ready-to-run/net10.0/Reservoir.Tests --treenode-filter '/*/*/(!BenchmarkDocsTests)/*'
 
   package:
