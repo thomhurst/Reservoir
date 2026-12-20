@@ -9,10 +9,10 @@ description: BenchmarkDotNet results for Reservoir's warm paths and specialized 
 The 24 validated warm results below allocated **0 B per operation**.
 This covers the Reservoir core, collection, list, warm capacity and burst results, manual/scoped rentals, and the TLS StringBuilder reference. Empty-rent results and other libraries are excluded from this claim.
 
-Results below select .NET 10.0 and used BenchmarkDotNet 0.15.8 `.NET 10.0`, .NET 10.0.16, Linux Ubuntu 26.04.1 LTS, Intel Xeon 6973P-C. Other runtimes remain in the raw reports. Nanosecond timings vary by machine; compare methods within a table.
+Results below select .NET 10.0 and used BenchmarkDotNet 0.15.8 `.NET 10.0`, .NET 10.0.16, Linux Ubuntu 26.04.1 LTS, AMD EPYC 7763. Other runtimes remain in the raw reports. Nanosecond timings vary by machine; compare methods within a table.
 
 :::info Automated results
-Generated 2026-12-13 18:41 UTC from commit `642451cef98a`. See the [GitHub Actions run](https://github.com/thomhurst/Reservoir/actions/runs/49136322131) for logs and downloadable artifacts.
+Generated 2026-12-20 10:55 UTC from commit `738681053e18`. See the [GitHub Actions run](https://github.com/thomhurst/Reservoir/actions/runs/50603963094) for logs and downloadable artifacts.
 :::
 
 ## Core pool
@@ -21,10 +21,10 @@ The payload owns a 256-byte buffer. Lower ratio is better; `new` is the baseline
 
 | Method | Mean | Ratio | Allocated |
 | --- | ---: | ---: | ---: |
-| `new` | 29.33 ns | 1.00 | 304 B |
-| Reservoir | 16.75 ns | 0.57 | 0 B |
-| `Microsoft.Extensions.ObjectPool` | 16.21 ns | 0.55 | 0 B |
-| `ConcurrentBag<T>` pool | 46.88 ns | 1.60 | 0 B |
+| `new` | 24.22 ns | 1.00 | 304 B |
+| Reservoir | 15.06 ns | 0.62 | 0 B |
+| `Microsoft.Extensions.ObjectPool` | 14.80 ns | 0.61 | 0 B |
+| `ConcurrentBag<T>` pool | 36.17 ns | 1.49 | 0 B |
 
 ## Capacity scaling
 
@@ -32,33 +32,33 @@ Small pools use cache-line-separated slots. Large pools use dense striped storag
 
 | Retained capacity | Warm rent/return | Empty rent | Drain and refill |
 | ---: | ---: | ---: | ---: |
-| 32 | 15.44 ns | 19.41 ns | 975.30 ns |
-| 256 | 15.13 ns | 8.82 ns | 5,895.60 ns |
-| 4,096 | 16.31 ns | 9.23 ns | 93,513.20 ns |
-| 65,536 | 15.44 ns | 9.75 ns | 1,448,020.90 ns |
+| 32 | 14.71 ns | 21.20 ns | 1.39 μs |
+| 256 | 14.53 ns | 15.06 ns | 8.44 μs |
+| 4,096 | 14.50 ns | 15.15 ns | 138.01 μs |
+| 65,536 | 14.69 ns | 15.49 ns | 1,979.51 μs |
 
 ## Warm allocation guarantee
 
 | Pool | Mean | Allocated |
 | --- | ---: | ---: |
-| `ObjectPool` | 17.01 ns | 0 B |
-| `ListPool` | 17.12 ns | 0 B |
-| `DictionaryPool` | 17.69 ns | 0 B |
-| `HashSetPool` | 17.71 ns | 0 B |
-| `QueuePool` | 17.68 ns | 0 B |
-| `StackPool` | 17.10 ns | 0 B |
-| `StringBuilderPool` | 17.50 ns | 0 B |
+| `ObjectPool` | 14.10 ns | 0 B |
+| `ListPool` | 13.04 ns | 0 B |
+| `DictionaryPool` | 13.63 ns | 0 B |
+| `HashSetPool` | 13.13 ns | 0 B |
+| `QueuePool` | 13.97 ns | 0 B |
+| `StackPool` | 18.42 ns | 0 B |
+| `StringBuilderPool` | 13.20 ns | 0 B |
 
 ## Specialized workloads
 
 | Workload | Baseline | Reservoir | Baseline allocated | Reservoir allocated |
 | --- | ---: | ---: | ---: | ---: |
-| `StringBuilder`, append 128 chars | 41.87 ns | 17.41 ns | 400 B | 0 B |
-| `List<int>`, 8 items | 26.40 ns | 31.37 ns | 88 B | 0 B |
-| `List<int>`, 128 items | 191.30 ns | 168.09 ns | 568 B | 0 B |
-| `List<int>`, 2,048 items | 2,670.81 ns | 1,989.95 ns | 8,248 B | 0 B |
+| `StringBuilder`, append 128 chars | 47.58 ns | 20.58 ns | 400 B | 0 B |
+| `List<int>`, 8 items | 25.48 ns | 27.34 ns | 88 B | 0 B |
+| `List<int>`, 128 items | 245.87 ns | 214.70 ns | 568 B | 0 B |
+| `List<int>`, 2,048 items | 3,605.45 ns | 2,974.82 ns | 8,248 B | 0 B |
 
-The single-thread TLS `StringBuilder` cache measured 8.50 ns and 0 B; it gives up cross-thread reuse and bounded shared capacity. `ObjectPool.RentScoped(out T)` measured 15.27 ns and 0 B, `RentScoped()` measured 15.87 ns and 0 B, and manual rent/return measured 16.65 ns and 0 B. Allocations are per operation in the selected runtime and job.
+The single-thread TLS `StringBuilder` cache measured 18.01 ns and 0 B; it gives up cross-thread reuse and bounded shared capacity. `ObjectPool.RentScoped(out T)` measured 16.92 ns and 0 B, `RentScoped()` measured 17.59 ns and 0 B, and manual rent/return measured 15.29 ns and 0 B. Allocations are per operation in the selected runtime and job.
 <!-- BENCHMARK_RESULTS_END -->
 
 ## Choosing a rental API
@@ -127,5 +127,5 @@ uses the host's matching asset and the full benchmark suite. Both selections run
 before measuring each revision; the logs print the loaded Reservoir asset.
 
 <!-- BENCHMARK_RESULTS_LINK_START -->
-Raw Markdown, CSV, and HTML exports—including capacity scaling and 1–32 worker contention results—are available from the [GitHub Actions run](https://github.com/thomhurst/Reservoir/actions/runs/49136322131).
+Raw Markdown, CSV, and HTML exports—including capacity scaling and 1–32 worker contention results—are available from the [GitHub Actions run](https://github.com/thomhurst/Reservoir/actions/runs/50603963094).
 <!-- BENCHMARK_RESULTS_LINK_END -->
