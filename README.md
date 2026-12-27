@@ -116,10 +116,10 @@ BenchmarkDotNet 0.15.8 `.NET 10.0`, .NET 10.0.16, Linux Ubuntu 26.04.1 LTS, AMD 
 
 | Method | Mean | Ratio | Allocated |
 | --- | ---: | ---: | ---: |
-| `new` | 24.22 ns | 1.00 | 304 B |
-| **Reservoir** | **15.06 ns** | **0.62** | **0 B** |
-| `Microsoft.Extensions.ObjectPool` | 14.80 ns | 0.61 | 0 B |
-| `ConcurrentBag<T>` pool | 36.17 ns | 1.49 | 0 B |
+| `new` | 22.76 ns | 1.00 | 304 B |
+| **Reservoir** | **15.06 ns** | **0.66** | **0 B** |
+| `Microsoft.Extensions.ObjectPool` | 14.94 ns | 0.66 | 0 B |
+| `ConcurrentBag<T>` pool | 36.09 ns | 1.59 | 0 B |
 <!-- BENCHMARK_RESULTS_END -->
 
 Allocation measurements apply to the published workloads and their recorded runtime and job. Timings vary by machine; compare methods within the same run.
