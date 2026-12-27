@@ -23,9 +23,9 @@
   "dependencies": {
     "@docusaurus/core": "^3.10.2",
     "@docusaurus/preset-classic": "^3.10.2",
-    "@fontsource-variable/ibm-plex-sans": "^6.0.0",
-    "@fontsource/barlow-condensed": "^6.0.0",
-    "@fontsource/ibm-plex-mono": "^6.0.0",
+    "@fontsource-variable/ibm-plex-sans": "^6.0.1",
+    "@fontsource/barlow-condensed": "^6.0.1",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
     "@mdx-js/react": "^3.1.1",
     "clsx": "^2.1.1",
     "prism-react-renderer": "^2.4.1",
