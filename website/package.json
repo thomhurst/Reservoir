@@ -23,8 +23,8 @@
   "dependencies": {
     "@docusaurus/core": "^3.10.2",
     "@docusaurus/preset-classic": "^3.10.2",
-    "@fontsource-variable/ibm-plex-sans": "^6.0.2",
-    "@fontsource/barlow-condensed": "^6.0.2",
+    "@fontsource-variable/ibm-plex-sans": "^6.0.3",
+    "@fontsource/barlow-condensed": "^6.0.3",
     "@fontsource/ibm-plex-mono": "^6.0.2",
     "@mdx-js/react": "^3.2.0",
     "clsx": "^2.1.1",
